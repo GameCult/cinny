@@ -4,7 +4,7 @@ Offline baker for the ridge backdrop (scripts/ridge-bake); export.py drives it.
   load_preset(id) -> configure()  : observer, tiles, surface origin, ring radius, rest azimuth, card splits and prefilter from places.json
   surface(lat, lon, E, N, F)       : the one height function every sample reads: cubic(M') plus the erosion delta of the helper (erosion/), band-limited to the footprint F of the sample
   stage0()                         : ray march of all 6400 azimuth columns (curvature+refraction) through surface(), cached
-  prefilter(d, h, sigma_m)         : Gaussian low-pass of the sampled heights (along each ray, across rays at equal distance), angles recomputed with elev
+  prefilter(d, h, sigma_m)         : Gaussian low-pass of the sampled heights (along each ray, across rays at equal distance); the caller applies elev
   set_view(skyline)                : authored Y mapping from the march skyline of the whole ring: angle -> row, see set_view
   ring_cols(a, c0, n)              : n columns of the ring from column c0, periodic (the tile cut)
   coverage(d, a) / seams(cov, ..)  : visible rows per log-distance bin; one forward-energy seam per authored split, per column, periodic round the ring
@@ -153,11 +153,15 @@ def surface(lat, lon, E, N, F):
     return (h + erode(np.broadcast_to(E, shp).reshape(-1), np.broadcast_to(N, shp).reshape(-1), h, gE, gN, np.broadcast_to(F, shp).reshape(-1), k)).reshape(shp)
 
 def configure(p):
-    """Set the module state for a preset: observer, eye elevation (the final surface at the observer, ridge.surface at F = NEAR_START_M, + eye height: never a stored altitude), rest azimuth (az_center: where the view looks at rest; the ring itself is absolute compass, column 0 = north)."""
+    """Set the module state for a preset: observer, near heights, eye, rest azimuth (az_center: where the view looks at rest; the ring itself is absolute compass, column 0 = north).
+    P['near'] = (d, heights): the final surface along near_schedule() on all W columns, low-passed with prefilter_m (near_heights), computed once here: card 0 draws exactly this array (near_march) and the eye stands on it.
+    The eye ground is g = max(the survey ground at the observer, the highest of those heights within NEAR_START_M), so the ground within 1 m of the eye is never above the eye by construction (rulings eye-floor-survey, ridge-near-ground-outline; where erosion carved the observer's own point the eye stands on the rim of the gully); eye_m = g + eye_h_m, derived on every bake, never stored.
+    Prints, as report only, the survey ground, the eroded ground at the observer, the first-ring maximum, the eye ground and its lift over the survey."""
     global P
-    P = p; mosaic(p); g = float(surface(np.array(p['lat']), np.array(p['lon']), np.zeros(()), np.zeros(()), NEAR_START_M))
-    print(f"{p['id']}: ground at the observer {g:.1f} m", file=sys.stderr, flush=True)
-    P['ground_m'] = g; P['eye_m'] = g + p['eye_h_m']
+    P = p; m, lt, ll = mosaic(p); la, lo = np.array(p['lat']), np.array(p['lon']); survey = float(cubic(m, lt, ll, la, lo)); centre = float(surface(la, lo, np.zeros(()), np.zeros(()), NEAR_START_M))
+    d, heights = near_heights(p.get('prefilter_m', 0) or 0); ring = float(heights[d <= NEAR_START_M].max()); g = max(survey, ring)
+    print(f"{p['id']}: ground at the observer survey {survey:.1f} m, eroded {centre:.1f} m ({centre - survey:+.1f}), first-ring maximum {ring:.1f} m, eye ground {g:.1f} m (lift over the survey {g - survey:+.1f} m)", file=sys.stderr, flush=True)
+    P['near'] = (d, heights); P['ground_m'] = g; P['eye_m'] = g + p['eye_h_m']
     if 'look_at' in p:
         la, lo = p['look_at']; P['az_center'] = (math.degrees(math.atan2((lo - p['lon']) * math.cos(math.radians(p['lat'])), la - p['lat'])) + 360) % 360
     else: P['az_center'] = p['az_deg']
@@ -205,15 +209,14 @@ def near_schedule():
     d = [NEAR_START_M]
     while d[-1] + min(10.0, max(1.0, 0.02 * d[-1])) < NEAR_CLIP_M: d.append(d[-1] + min(10.0, max(1.0, 0.02 * d[-1])))
     return np.array(d)
-def near_march(sigma_m=0.0):
-    """(d, a, h) of the ground under the near clip: the place's final terrain surface (ridge.surface, footprint F = np.gradient(near_schedule())), sampled along near_schedule() on all W columns in float64 (no cache: one pass is about 170 x 6400 samples), low-passed with the place's own prefilter (sigma_m = prefilter_m) like the far march."""
+def near_heights(sigma_m):
+    """(d, h) of the ground under the near clip: the place's final terrain surface (ridge.surface, footprint F = np.gradient(near_schedule())), sampled along near_schedule() on all W columns in float64 (no cache: one pass is about 170 x 6400 samples), low-passed with sigma_m (the place's prefilter_m) like the far march.  Only configure calls it: the eye and card 0 read its result from P['near']."""
     az = np.radians((np.arange(W) + 0.5) / W * 360.0); d = near_schedule(); cosl = math.cos(math.radians(P['lat'])); sa, ca = np.sin(az), np.cos(az)
-    N = d[:, None] * ca[None, :]; E = d[:, None] * sa[None, :]; h = np.asarray(surface(P['lat'] + N / 111320.0, P['lon'] + E / (111320.0 * cosl), E, N, np.gradient(d)[:, None]), np.float64); a, h = prefilter(d, h, sigma_m)
-    return d, a, h
-def check_eye_clear(near):
-    """Refuse a bake whose near ground stands at or above the eye at the first near sample (d <= NEAR_START_M, 1 m): a face steeper than about 58 degrees at the feet puts the eye inside a wall.  Uphill ground above eye level a few metres away is real on a hillside and stays under the 500 m outline (join_near's cap), so only the first sample counts."""
-    d, a, h = near; hi = float(np.asarray(h)[np.asarray(d) <= NEAR_START_M].max())
-    if hi >= P['eye_m']: raise Refusal(f"preset {P['id']}: the near ground {NEAR_START_M:g} m from the observer stands {hi:.1f} m, at or above the eye at {P['eye_m']:.1f} m: the eye is inside a wall")
+    N = d[:, None] * ca[None, :]; E = d[:, None] * sa[None, :]; h = np.asarray(surface(P['lat'] + N / 111320.0, P['lon'] + E / (111320.0 * cosl), E, N, np.gradient(d)[:, None]), np.float64)
+    return d, prefilter(d, h, sigma_m)
+def near_march():
+    """(d, a, h) of the ground under the near clip, a view of P['near'] (configure): the angles from the eye, the heights the very array the eye stands on.  It samples nothing."""
+    d, h = P['near']; return d, elev(h, d[:, None]), h
 def join_near(d, a, h, near):
     """The one join of the near march to the far march (d, a, h: (K, W), set_view done): returns (D, A, Hc, nrm) for cards, near samples first.  The near angles are capped per column at the angle of the far march's first sample, a[0]: the near ground draws inside the silhouette of the terrain at the clip
     and no near hill rises above it (ruling ridge-near-ground-outline).  The normals of the two marches are computed apart and concatenated, so the far normals are those of the far march alone.  Needs the whole ring (the cap and the lateral normal read ring columns): cut the tiles from the result."""
@@ -225,7 +228,7 @@ def join_near(d, a, h, near):
 # ====================================================================== prefilter: the march is a heightfield of roofs and hills; the cards want the hills
 def prefilter(d, h, sigma_m):
     """Gaussian low-pass of the ray heights h (K, W): along each ray with sigma sigma_m metres (weighted by sample spacing, the schedule is not uniform), then across rays at equal distance with
-    sigma = sigma_m / (d * COLW) columns (periodic, exact in the Fourier domain).  Angles are recomputed from the filtered heights with elev.  Returns (angles, heights); sigma_m 0 leaves the heights as they are."""
+    sigma = sigma_m / (d * COLW) columns (periodic, exact in the Fourier domain).  Returns the filtered heights; angles are elev's alone, applied by the caller; sigma_m 0 leaves the heights as they are."""
     d = np.asarray(d, np.float64); h = np.asarray(h, np.float64)
     if sigma_m > 0:
         f = np.fft.rfftfreq(h.shape[1]); sc = sigma_m / (d * COLW)
@@ -235,7 +238,7 @@ def prefilter(d, h, sigma_m):
             r = int(min(3 * sigma_m / dd[k] + 1, 60)); lo, hi = max(0, k - r), min(len(d), k + r + 1)
             w = np.exp(-0.5 * ((d[lo:hi] - d[k]) / sigma_m) ** 2) * dd[lo:hi]; out[k] = (w[:, None] * h[lo:hi]).sum(0) / w.sum()
         h = out
-    return elev(h, d[:, None]), h
+    return h
 
 def normals(d, h):
     """Surface normal at every ray sample (n_r, n_t, n_up), each (K, W): n_r along the ray, n_t across it (towards increasing azimuth), n_up vertical.  The slopes are the ray's own dh/dd and the difference of the

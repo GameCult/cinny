@@ -15,6 +15,12 @@ _w = lambda x: ridge.ring_cols(x, 0, NW)
 EYE = 100.0; GROUND = 50.0          # ground below the eye: every ray climbs, so only the placed blocks make ridges
 ridge.P = dict(id='synthetic', rmax_km=95, eye_m=100.0)
 D = ridge.schedule(40.0)                  # r2's far schedule: the synthetic bakes keep it (the shipped floor is ridge.FAR_FLOOR_M)
+def _pf(d, h, sigma):
+    """(angles, heights) of ridge.prefilter's low-passed heights: the angles are elev's, applied here as the baker's callers apply them."""
+    hh = ridge.prefilter(d, h, sigma); return ridge.elev(hh, np.asarray(d)[:, None]), hh
+def _near(sigma):
+    """near_march() over the current surface: P['near'] set as configure sets it (near_heights), without the eye derivation."""
+    ridge.P['near'] = ridge.near_heights(sigma); return ridge.near_march()
 def az_of(x): return (x + 0.5) / W * 360.0
 def col_of(az): return int(round(az / 360.0 * W - 0.5)) % W
 
@@ -25,7 +31,7 @@ def rays(hfun, eye=EYE):
     return A, Hh
 def near_rays(hfun, sigma=0.0):
     """The near march of a synthetic terrain: hfun over ridge.near_schedule() on all W columns, float64, prefiltered like the far march (angles from ridge.P['eye_m']): (d, a, h) as ridge.near_march returns it."""
-    dn = ridge.near_schedule(); az = (np.arange(W) + 0.5) / W * 360.0; hn = np.stack([np.broadcast_to(np.asarray(hfun(dk, az), np.float64), az.shape) for dk in dn]); a, h = ridge.prefilter(dn, hn, sigma); return dn, a, h
+    dn = ridge.near_schedule(); az = (np.arange(W) + 0.5) / W * 360.0; hn = np.stack([np.broadcast_to(np.asarray(hfun(dk, az), np.float64), az.shape) for dk in dn]); a, h = _pf(dn, hn, sigma); return dn, a, h
 def _join(hfun, A, Hh, sigma=0.0):
     """ridge.join_near of raw far rays (K, W) and the near march of the same terrain, cut to the window 0..NW: (D, a, h, nrm) as ridge.cards reads them."""
     d, a, h, nrm = ridge.join_near(D, A, Hh, near_rays(hfun, sigma)); return d, _w(a), _w(h), tuple(_w(x) for x in nrm)
@@ -61,7 +67,7 @@ def test_paths_come_from_the_environment_with_no_default():
 def _bake(hfun, splits_km, sigma=0.0, fixed_m=None):
     """prefilter, whole-ring set_view, coverage and the periodic seams on the whole ring (or fixed_m, one seam depth in m for every column), the join of the near march on the whole ring, then the window columns 0..NW (azimuth 0..72) of them and the cards on those, of synthetic rays: the pieces of the bake a fixture can look at cheaply.
     D, a, h, nrm of the result are the JOINED march's window (the near samples first); opaque and edges are the far march's."""
-    A, Hh = rays(hfun); ridge.P.update(eye_m=EYE); a, h = ridge.prefilter(D, Hh, sigma); v = ridge.set_view(a.max(0)); cov_ring = ridge.coverage(D, a); cov = _w(cov_ring)
+    A, Hh = rays(hfun); ridge.P.update(eye_m=EYE); a, h = _pf(D, Hh, sigma); v = ridge.set_view(a.max(0)); cov_ring = ridge.coverage(D, a); cov = _w(cov_ring)
     sm = _w(ridge.seams(cov_ring, [k * 1000.0 for k in splits_km], D)) if fixed_m is None else np.array([np.full(NW, float(v)) for v in fixed_m])
     Dj, aj, hj, nj = ridge.join_near(D, a, h, near_rays(hfun, sigma)); aw, hw, nrm = _w(aj), _w(hj), tuple(_w(x) for x in nj)
     return dict(cards=ridge.cards(Dj, aw, hw, sm, nrm), splits_km=list(splits_km), seams=sm, cov=cov, opaque=ridge.opaque(_w(a)), edges=ridge.log_edges(D), D=Dj, a=aw, h=hw, nrm=nrm, v=v)
@@ -141,10 +147,10 @@ def test_prefilter_flattens_roofs_and_keeps_hills():
     ridge.P.update(eye_m=EYE); roof = lambda dk, az: GROUND + np.where((az < 1.72) & (dk >= 2000) & (dk < 2060), 25.0, 0.0)
     hill = lambda dk, az: GROUND + 400.0 * np.exp(-((dk - 10000.0) / 3000.0) ** 2 - ((np.radians(((az + 180) % 360) - 180) * dk) / 3000.0) ** 2)
     for f, name in ((roof, 'roof'), (hill, 'hill')):
-        A, Hh = rays(f); a, h = ridge.prefilter(D, Hh, 100.0); k = int(np.argmin(np.abs(D - (2030 if name == 'roof' else 10000)))); x = int(np.argmax(Hh[k]))
+        A, Hh = rays(f); a, h = _pf(D, Hh, 100.0); k = int(np.argmin(np.abs(D - (2030 if name == 'roof' else 10000)))); x = int(np.argmax(Hh[k]))
         if name == 'roof': assert h[k, x] - GROUND < 5.0 and Hh[k, x] - GROUND >= 24.9, ('the roof survives the low-pass', h[k, x] - GROUND)
         else: assert h[k, x] - GROUND >= 0.9 * 400.0, ('the hill is flattened', h[k, x] - GROUND)
-    assert np.allclose(ridge.prefilter(D, Hh, 0.0)[1], Hh), 'sigma 0 changed the heights'
+    assert np.allclose(ridge.prefilter(D, Hh, 0.0), Hh), 'sigma 0 changed the heights'
 def test_crest_rows_have_fractional_coverage():
     """The top row of a card's run has alpha equal to the share of its angular span under the running maximum, and the rows below it are 1 (a lower ridge in columns 0..640 so its crest is not at the frame's top edge)."""
     hf = terrain(block(0, 36, 5000, 5600, 500), block(36, 359.99, 5000, 5600, 560)); A, Hh = rays(hf); ridge.P.update(eye_m=EYE); ridge.set_view(A.max(0)); aw = _w(A); Dj, aj, hj, nj = _join(hf, A, Hh); c = ridge.cards(Dj, aj, hj, np.zeros((0, NW)), nj)[0]
@@ -164,7 +170,7 @@ _RING = {}
 def _ring(key, hfun, splits_km):
     """export.cut_ring on synthetic rays (prefilter, whole-ring set_view, then the ring cut), cached by key: dict(bake = what export.bake_place returns, minus the place)."""
     if key not in _RING:
-        A, Hh = rays(hfun); ridge.P.update(eye_m=EYE); a, h = ridge.prefilter(D, Hh, 0.0); v = ridge.set_view(a.max(0)); r = export.cut_ring(D, a, h, splits_km, near_rays(hfun))
+        A, Hh = rays(hfun); ridge.P.update(eye_m=EYE); a, h = _pf(D, Hh, 0.0); v = ridge.set_view(a.max(0)); r = export.cut_ring(D, a, h, splits_km, near_rays(hfun))
         _RING[key] = dict(r, op_ring=ridge.opaque(a), place=dict(id='synthetic', name='Synthetic', lat=48.0, lon=16.0, altitude_km=0.05, eye_m=EYE, tz='Europe/Vienna'), v=v,
                           view=dict(look_az_deg=36.0, plane_h=H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=v['px_per_deg'], exaggeration=v['exaggeration'], horizon_row=v['horizon_row'], sky_row=v['sky_row'] * H, near_row=v['near_row'] * H),
                           meta=dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(D[0]), log_d_max=math.log(D[-1])), material=ALPINE, erosion=None), material=ALPINE)
@@ -225,7 +231,7 @@ def _refuses(out, b, packed, why, **kw):
     except Exception as e: assert False, ('refused by a crash, not by a Refusal', why, repr(e))
     else: assert False, why
 def _pins():
-    assert (export.RING_W, export.TILES, export.TILE_W, export.APRON, export.MAX_CARDS, export.BAKER_VERSION) == (6400, 32, 200, 3, 6, 9), 'the ring layout is pinned'
+    assert (export.RING_W, export.TILES, export.TILE_W, export.APRON, export.MAX_CARDS, export.BAKER_VERSION) == (6400, 32, 200, 3, 6, 10), 'the ring layout is pinned'
     assert (export.TILE_BYTES_MAX, export.PLACE_BYTES_MAX, export.RESIDENT_BYTES_MAX, export.FIT_PX_MAX, export.R_MAX_FLOOR_M, export.PHI_STEPS) == (235_000, 7_500_000, 20_000_000, 24.0, 25.0, 24), 'the budgets and the fit bound are pinned'
     assert abs(export.HFOV_MAX_DEG - 72 / 1.1) < 1e-12
 
@@ -234,7 +240,7 @@ def test_schema4():
     _pins(); d = tempfile.mkdtemp()
     try:
         b = _toy(); pk = export.pack(b); dest = _write(d, b, pk); m = json.load(open(dest / 'manifest.json')); export.validate_manifest(m); mk = lambda: json.loads(json.dumps(m))
-        assert m['schema'] == 4 and m['baker_version'] == 9 and set(m['view']) >= {'ring_w', 'tile_w', 'tiles', 'apron'} and 'rows_above' not in m['view'] and m['camera'] == dict(r_max_m=pk['camera']['r_max_m'], r_max_forward_m=pk['camera']['r_max_forward_m']) and m['camera']['r_max_forward_m'] >= m['camera']['r_max_m'] and len(m['tiles']) == 32 and 'w' not in m and 'h' not in m
+        assert m['schema'] == 4 and m['baker_version'] == export.BAKER_VERSION == 10 and set(m['view']) >= {'ring_w', 'tile_w', 'tiles', 'apron'} and 'rows_above' not in m['view'] and m['camera'] == dict(r_max_m=pk['camera']['r_max_m'], r_max_forward_m=pk['camera']['r_max_forward_m']) and m['camera']['r_max_forward_m'] >= m['camera']['r_max_m'] and len(m['tiles']) == 32 and 'w' not in m and 'h' not in m
         def bad(f, why):
             x = mk(); f(x)
             try: export.validate_manifest(x)
@@ -441,7 +447,7 @@ def _vienna_ring(splits, tiles):
     """Vienna's whole-ring march and seams for the given splits, cards on only the given tiles: (d, seams, {t: cards}, {t: opaque})."""
     saved = ridge.P
     try:
-        p = ridge.configure(dict(ridge.load_preset('vienna'), card_split_km=splits)); d, _, Hh, _ = ridge.stage0(); a, h = ridge.prefilter(d, Hh, p['prefilter_m']); ridge.set_view(a.max(0)); sm = ridge.seams(ridge.coverage(d, a), [k * 1000.0 for k in splits], d); op = ridge.opaque(a); D_, A_, H_, nrm = ridge.join_near(d, a, h, ridge.near_march(p['prefilter_m']))
+        p = ridge.configure(dict(ridge.load_preset('vienna'), card_split_km=splits)); d, _, Hh, _ = ridge.stage0(); a, h = _pf(d, Hh, p['prefilter_m']); ridge.set_view(a.max(0)); sm = ridge.seams(ridge.coverage(d, a), [k * 1000.0 for k in splits], d); op = ridge.opaque(a); D_, A_, H_, nrm = ridge.join_near(d, a, h, ridge.near_march())
         cols = lambda x, t: ridge.ring_cols(x, t * export.TILE_W - export.APRON, export.TILE_W + 2 * export.APRON)
         return d, sm, {t: ridge.cards(D_, cols(A_, t), cols(H_, t), cols(sm, t), tuple(cols(x, t) for x in nrm)) for t in tiles}, {t: cols(op, t) for t in tiles}
     finally: ridge.P = saved
@@ -604,7 +610,7 @@ def test_near_ground_draws_inside_the_clip_silhouette():
     saved = ridge.P.get('eye_m'); ridge.P.update(eye_m=1.6)
     try:
         far = block(36, 359.99, 20000, 21500, 1500); hf = lambda dk, az: np.maximum(np.where((dk >= 150) & (dk < 300), 0.4 * (dk - 150), 0.0), np.asarray(far(dk, az), float))
-        A, Hh = rays(hf, eye=1.6); a, h = ridge.prefilter(D, Hh, 0.0); ridge.set_view(a.max(0)); near = near_rays(hf); Dj, Aj, Hj, Nj = ridge.join_near(D, a, h, near); aw, hw, nj = _w(Aj), _w(Hj), tuple(_w(x) for x in Nj)
+        A, Hh = rays(hf, eye=1.6); a, h = _pf(D, Hh, 0.0); ridge.set_view(a.max(0)); near = near_rays(hf); Dj, Aj, Hj, Nj = ridge.join_near(D, a, h, near); aw, hw, nj = _w(Aj), _w(Hj), tuple(_w(x) for x in Nj)
         c = ridge.cards(Dj, aw, hw, np.zeros((0, NW)), nj)[0]; comp = _canvas(c); opq = ridge.opaque(_w(a)); err = np.abs(comp - opq).max(); assert err < export.COVER_TOL, ('card 0 draws outside the silhouette of the terrain at the clip', err)
         free = ridge.cards(Dj, _w(np.concatenate([near[1], a])), hw, np.zeros((0, NW)), nj)[0]; assert np.abs(_canvas(free) - opq).max() > 5 * export.COVER_TOL, 'the fixture cannot tell a hill above the clip line (the cap is not tested)'
         x = 300; al, nrr, wl, ld = c['alpha'][:, x], c['near'][:, x], c['wall'], c['logd'][:, x]; sel = (al > 0.99) & nrr; assert sel.sum() > 20 and not wl.any(), ('card 0 has wall rows', int(wl.sum()), int(sel.sum())); assert nrr[al > 0.5].mean() > 0.9, 'the rows under the clip are not flagged near'
@@ -656,7 +662,7 @@ def test_near_march_starts_at_your_feet():
     assert np.allclose(st, np.clip(0.02 * dn[:-1], 1.0, 10.0)), 'the steps are not max(1 m, 0.02 d) capped at 10 m'
     saved = ridge.P.get('eye_m'); ridge.P.update(eye_m=1.6)
     try:
-        hf = lambda dk, az: np.zeros_like(az); A, Hh = rays(hf, eye=1.6); a, h = ridge.prefilter(D, Hh, 0.0); sk = np.full(W, -5.0); sk[::2] = 2.0; ridge.set_view(sk); assert ridge.BOTTOM_DEG < -8.0, ridge.BOTTOM_DEG
+        hf = lambda dk, az: np.zeros_like(az); A, Hh = rays(hf, eye=1.6); a, h = _pf(D, Hh, 0.0); sk = np.full(W, -5.0); sk[::2] = 2.0; ridge.set_view(sk); assert ridge.BOTTOM_DEG < -8.0, ridge.BOTTOM_DEG
         Dj, Aj, Hj, Nj = ridge.join_near(D, a, h, near_rays(hf)); c = ridge.cards(Dj, _w(Aj), _w(Hj), np.zeros((0, NW)), tuple(_w(x) for x in Nj))[0]
         assert not c['wall'].any() and c['near'].any(), ('card 0 has wall under the frame bottom', int(c['wall'].sum())); assert _canvas(c)[H - 1, 300] > 0.99 and c['near'][H - 1 - c['top'], 300], 'the bottom row is not near ground'
     finally: ridge.P.update(eye_m=saved)
@@ -665,10 +671,10 @@ def test_near_march_is_float64_and_prefiltered():
     saved = (ridge.P, ridge.PXDEG_V); lat, lon = 47.0, 11.0; n = 64; ridge.P = dict(id='nearmos', lat=lat, lon=lon, rmax_km=1, eye_m=3001.6); key = (ridge.P['id'], ridge._survey_key(ridge.P)); ridge.PXDEG_V = 100.0
     x = np.arange(n)[None, :] * (111320.0 * math.cos(math.radians(lat)) / 3600.0); y = np.arange(n)[:, None]
     try:
-        ridge._mos[key] = ((3000.0 + 0.05 * x + 0 * y).astype(np.float32), lat + 32 / 3600.0, lon - 32 / 3600.0); dn, an, hn = ridge.near_march(0.0); nn = ridge.normals(dn, hn)
+        ridge._mos[key] = ((3000.0 + 0.05 * x + 0 * y).astype(np.float32), lat + 32 / 3600.0, lon - 32 / 3600.0); dn, an, hn = _near(0.0); nn = ridge.normals(dn, hn)
         assert hn.dtype == np.float64 and an.dtype == np.float64 and hn.shape == (len(ridge.near_schedule()), W) and (dn == ridge.near_schedule()).all(), (hn.dtype, hn.shape)
         assert max(np.abs(np.diff(nn[0], axis=1)).max(), np.abs(np.diff(nn[1], axis=1)).max()) < 1e-3, ('the near normals jump between adjacent columns', float(np.abs(np.diff(nn[1], axis=1)).max()))
-        ridge._mos[key] = ((3000.0 + 30.0 * ((np.arange(n)[None, :] + y) % 2)).astype(np.float32), lat + 32 / 3600.0, lon - 32 / 3600.0); raw = np.ptp(ridge.near_march(0.0)[2]); flat = np.ptp(ridge.near_march(100.0)[2])
+        ridge._mos[key] = ((3000.0 + 30.0 * ((np.arange(n)[None, :] + y) % 2)).astype(np.float32), lat + 32 / 3600.0, lon - 32 / 3600.0); raw = np.ptp(_near(0.0)[2]); flat = np.ptp(_near(100.0)[2])
         assert raw > 20.0 and flat < 2.0, ('sigma is not applied to the near heights', raw, flat)
     finally: ridge.P, ridge.PXDEG_V = saved; ridge._mos.pop(key, None)
 # ---------------------------------------------------------------------------------------- rules that no other test touched
@@ -792,7 +798,7 @@ def test_near_ground_normals_have_no_cell_edge_jumps():
     saved = (ridge.P, ridge.PXDEG_V); p = ridge.load_preset('grandcanyon'); m, lt, ll = ridge.mosaic(p); iy, ix = int((lt - p['lat']) * 3600), int((p['lon'] - ll) * 3600); r = 90; win = np.array(m[iy - r:iy + r, ix - r:ix + r], np.float64); lt2, ll2 = lt - (iy - r) / 3600.0, ll + (ix - r) / 3600.0
     ridge.P = dict(id='nearreal', lat=p['lat'], lon=p['lon'], rmax_km=1, eye_m=float(win[r, r]) + 1.6); ridge.PXDEG_V = 100.0; key = (ridge.P['id'], ridge._survey_key(ridge.P))
     try:
-        ridge._mos[key] = (win, lt2, ll2); dn, an, hn = ridge.near_march(0.0); az = np.radians((np.arange(W) + 0.5) / W * 360.0); cosl = math.cos(math.radians(p['lat'])); sa, ca = np.sin(az), np.cos(az)
+        ridge._mos[key] = (win, lt2, ll2); dn, an, hn = _near(0.0); az = np.radians((np.arange(W) + 0.5) / W * 360.0); cosl = math.cos(math.radians(p['lat'])); sa, ca = np.sin(az), np.cos(az)
         hb = np.stack([_bil(win, lt2, ll2, p['lat'] + dk * ca / 111320.0, p['lon'] + dk * sa / (111320.0 * cosl)) for dk in dn]); nc, nb = ridge.normals(dn, hn), ridge.normals(dn, hb); sel = slice(20, None)       # from 20 m out: nearer, a column is under a metre wide
         step = lambda n: np.concatenate([np.abs(np.diff(n[0][sel], axis=1)).ravel(), np.abs(np.diff(n[1][sel], axis=1)).ravel(), np.abs(np.diff(n[0][sel], axis=0)).ravel(), np.abs(np.diff(n[1][sel], axis=0)).ravel()])
         pc, pb = np.percentile(step(nc), 99), np.percentile(step(nb), 99); print(f'   near normal step p99 cubic {pc:.4f} bilinear {pb:.4f}'); assert pc < 0.8 * pb, ('the cubic near ground still has cell edges', pc, pb)
@@ -802,7 +808,7 @@ def test_march_and_near_march_read_the_one_mosaic():
     """With the survey a plane at 1200 m under its one key, the far march and the near march both sample 1200 m: one array, no second one to disagree with."""
     lat, lon = 47.0, 11.0; n = 400; lt, ll = lat + 200 / 3600.0, lon - 200 / 3600.0; saved = (ridge.P, ridge.PXDEG_V); ridge.P = dict(id='surfread', lat=lat, lon=lon, rmax_km=2, eye_m=1300.0); mk = (ridge.P['id'], ridge._survey_key(ridge.P)); ridge.PXDEG_V = 100.0
     try:
-        ridge._mos[mk] = (np.full((n, n), 1200.0, np.float32), lt, ll); d, A, Hh = ridge.march(); dn, an, hn = ridge.near_march(0.0)
+        ridge._mos[mk] = (np.full((n, n), 1200.0, np.float32), lt, ll); d, A, Hh = ridge.march(); dn, an, hn = _near(0.0)
         assert np.abs(Hh - 1200.0).max() < 1e-3 and np.abs(hn - 1200.0).max() < 1e-3, (float(Hh.min()), float(Hh.max()), float(hn.min()), float(hn.max()))
     finally: ridge.P, ridge.PXDEG_V = saved; ridge._mos.pop(mk, None)
 
@@ -883,25 +889,50 @@ def test_footprint_is_the_schedule_step():
     def fake(E, N, h, gE, gN, F, k): calls.append((np.asarray(E).copy(), np.asarray(F).copy())); return np.zeros(np.shape(h))
     try:
         ridge.P = dict(p, eye_m=1300.0)
-        def run(): ridge.march(); ridge.near_march(0.0)
+        def run(): ridge.march(); _near(0.0)
         _with_helper(fake, run); (Ef, Ff), (En, Fn) = calls; far = np.gradient(ridge.schedule()); near = np.gradient(ridge.near_schedule())
         assert np.array_equal(Ff.reshape(len(far), W), np.broadcast_to(far[:, None], (len(far), W))) and np.array_equal(Fn.reshape(len(near), W), np.broadcast_to(near[:, None], (len(near), W)))
         assert abs(near[-1] - far[0]) < 1.0 and near[-1] <= 10.0 and far[0] == 10.0 and far.max() > 100.0, (near[-1], far[0], far.max())
     finally: ridge.P = saved; _drop(keys)
 
-def test_eye_ground_on_eroded_surface():
-    """configure sets eye_m to surface() at the observer with F = NEAR_START_M plus eye_h_m, exactly: the eye stands on the eroded ground; a stored altitude is refused."""
-    p, keys, (M, lt, ll) = _plane_place('eyeero', erosion=dict(EKN)); saved = ridge.P; seen = []
-    def fake(E, N, h, gE, gN, F, k): seen.append((float(np.max(F)), float(np.max(np.abs(E))), float(np.max(np.abs(N))), float(np.ravel(gE)[0]), float(np.ravel(gN)[0]))); return np.full(np.shape(h), 7.0)
+def _ring_max(q): d, h = q['near']; return float(h[d <= ridge.NEAR_START_M].max())
+def test_eye_clears_the_first_ring():
+    """The eye ground is g = max(survey ground at the observer, highest near height within NEAR_START_M) and eye_m = g + eye_h_m, every time: for a helper that raises the ring above the centre g is the ring maximum; for one that carves a gully into the whole first metre g is the survey ground (the floor); for one that raises only the centre the eye does not move (the floor is the survey, not the eroded centre); in every case no height within 1 m stands above the eye ground.  A stored altitude is refused."""
+    saved = ridge.P; out = []
     try:
-        q = _with_helper(fake, lambda: ridge.configure(dict(p))); gen = float(ridge.cubic(M, lt, ll, np.array(47.0), np.array(11.0)))
-        assert len(seen) == 1 and seen[0][:3] == (ridge.NEAR_START_M, 0.0, 0.0) and abs(q['ground_m'] - (gen + 7.0)) < 1e-9 and q['eye_m'] == q['ground_m'] + 1.6, (seen, q['ground_m'], gen)
-        assert abs(seen[0][3] - 0.4 / ridge.cell_m(p)[1]) < 1e-4 and abs(seen[0][4] - 0.25 / ridge.cell_m(p)[0]) < 1e-4, ('the slopes handed to the helper are the cubic gradient per metre east and north', seen[0])
+        for name, delta in (('rim', lambda E, N, h: np.where(E * E + N * N >= 0.25, 5.0, 0.0)), ('gully', lambda E, N, h: np.full(np.shape(h), -5.0)), ('hump', lambda E, N, h: np.where(E * E + N * N < 0.25, 5.0, 0.0))):
+            p, key, (M, lt, ll) = _plane_place('eye_' + name, erosion=dict(EKN)); out.append(key); fake = lambda E, N, h, gE, gN, F, k: delta(np.asarray(E), np.asarray(N), np.asarray(h))
+            q = _with_helper(fake, lambda: ridge.configure(dict(p))); survey = float(ridge.cubic(M, lt, ll, np.array(47.0), np.array(11.0))); ring = _ring_max(q); g = max(survey, ring)
+            assert q['ground_m'] == g and q['eye_m'] == g + 1.6 and ring <= q['ground_m'], (name, survey, ring, q['ground_m'])
+            d, h = q['near']; assert (h[d <= ridge.NEAR_START_M] <= q['eye_m'] - q['eye_h_m'] + 1e-12).all(), name
+            if name == 'rim': assert ring > survey + 4.0 and q['ground_m'] == ring, ('the eye does not stand on the rim', survey, ring)
+            if name == 'hump': assert q['ground_m'] < survey + 0.5, ('a raised centre lifted the eye: the floor is the survey ground, not the eroded centre', survey, q['ground_m'])
+            if name == 'gully': assert ring < survey - 4.0 and q['ground_m'] == survey, ('the floor is not the survey ground', survey, ring)
         d = tempfile.mkdtemp()
         try: pj = Path(d) / 'places.json'; pj.write_text(json.dumps(dict(presets=[dict(id='x', name='x', lat=47.0, lon=11.0, eye_h_m=1.6, az_deg=0.0, rmax_km=1, card_split_km=[6], tz='UTC', ground_override_m=5.0)]))); ridge.load_preset('x', path=pj); raise AssertionError('a stored altitude validated')
         except Refusal: pass
         finally: shutil.rmtree(d)
-    finally: ridge.P = saved; _drop(keys)
+    finally:
+        ridge.P = saved
+        for k in out: _drop(k)
+
+def test_eye_and_card0_share_one_array():
+    """near_march() returns heights identical, bit for bit and by identity, to P['near'], whatever the place's prefilter, makes no surface() call (a counting stub), and its angles are elev of that array from the derived eye; the ground within 1 m of the eye stands at most eye_h_m under it."""
+    p, key, _ = _plane_place('share', erosion=dict(EKN), prefilter_m=20.0); saved = ridge.P, ridge.surface
+    try:
+        q = _with_helper(lambda E, N, h, gE, gN, F, k: 3.0 * np.sin(np.asarray(E) / 40.0), lambda: ridge.configure(dict(p))); ridge.P = q; calls = []; real = ridge.surface; ridge.surface = lambda *a, **k: (calls.append(1), real(*a, **k))[1]
+        d, a, h = ridge.near_march(); assert not calls, 'near_march sampled the surface again'; assert h is q['near'][1] and np.array_equal(d, q['near'][0]) and np.array_equal(a, ridge.elev(q['near'][1], d[:, None])), 'card 0 does not draw the array the eye stands on'
+        assert float(h[d <= ridge.NEAR_START_M].max()) <= q['eye_m'] - 1.6 + 1e-12, 'ground within 1 m stands above the eye'
+    finally: ridge.P, ridge.surface = saved; _drop(key)
+
+def test_amadablam_strong_bakes():
+    """The configuration the erosion report saw refused: amadablam on the survey with amplitude 16 m and cell 160 m configures without a refusal (the eye stands on the first ring by construction) and the first-ring invariant holds; needs the real tiles and the built helper."""
+    if not ridge.HELPER_DLL.exists(): print('   (helper not built: skipped)'); return
+    saved = ridge.P
+    try:
+        p = ridge.load_preset('amadablam'); p = dict(p, erosion=dict(p['erosion'], amplitude_m=16.0, cell_m=160.0)); q = ridge.configure(p); d, h = q['near']
+        assert (h[d <= ridge.NEAR_START_M] <= q['ground_m'] + 1e-12).all() and q['eye_m'] == q['ground_m'] + q['eye_h_m'] and q['ground_m'] >= _ring_max(q), (q['ground_m'], _ring_max(q))
+    finally: ridge.P = saved
 
 def test_normals_see_erosion():
     """On a tilted plane with erosion on, normals() of the near march vary where the delta varies, and the normal comes from normals() alone: a helper returning zeros gives the plane's normal."""
@@ -909,7 +940,7 @@ def test_normals_see_erosion():
     try:
         ridge.P = dict(p, eye_m=1300.0)
         wavy = lambda E, N, h, gE, gN, F, k: 3.0 * np.sin(np.asarray(E) / 40.0); zero = lambda E, N, h, gE, gN, F, k: np.zeros(np.shape(h))
-        dn, an, hw = _with_helper(wavy, lambda: ridge.near_march(0.0)); _, _, hz = _with_helper(zero, lambda: ridge.near_march(0.0)); ridge.P = dict(p, eye_m=1300.0, erosion=None); _, _, hp = ridge.near_march(0.0)
+        dn, an, hw = _with_helper(wavy, lambda: _near(0.0)); _, _, hz = _with_helper(zero, lambda: _near(0.0)); ridge.P = dict(p, eye_m=1300.0, erosion=None); _, _, hp = _near(0.0)
         assert np.array_equal(hz, hp), 'a helper returning zeros changed the plane'; nw, nz = ridge.normals(dn, hw), ridge.normals(dn, hz)
         assert max(float(np.abs(a - b).max()) for a, b in zip(nw, nz)) > 0.02 and all(np.array_equal(a, b) for a, b in zip(nz, ridge.normals(dn, hp))), 'normals() does not see the delta (or the plane normal is not its own)'
     finally: ridge.P = saved; _drop(keys)

@@ -253,11 +253,11 @@ def cut_ring(d, a, h, splits_km, near):
     return dict(cards=tiles, splits_km=list(splits_km), seams=sm, cov=cov, opaque=[cols(op, t) for t in range(TILES)], edges=ridge.log_edges(d))
 
 def bake_place(p):
-    """The preset (ridge.load_preset's dict, or its id): configure (the terrain surface M' and the eye on it), stage 0, prefilter, set_view on the whole ring, the near march and its eye check, cut_ring: dict(place, view, meta, v, material, ground (survey, generalised), near5_deg (the highest near-ground angle above the eye within 5 m, degrees), sky (the skyline angle per column, the ray sample that makes it, the prefiltered ray heights), and cut_ring's cards, splits_km, seams, cov, opaque, edges).  Needs RIDGE_TILES / RIDGE_WORK."""
+    """The preset (ridge.load_preset's dict, or its id): configure (the near heights and the eye derived from them), stage 0, prefilter, set_view on the whole ring, the near march (a view of the near heights), cut_ring: dict(place, view, meta, v, material, ground (the eye ground, m), near5_deg (the highest near-ground angle above the eye within 5 m, degrees), sky (the skyline angle per column, the ray sample that makes it, the prefiltered ray heights), and cut_ring's cards, splits_km, seams, cov, opaque, edges).  Needs RIDGE_TILES / RIDGE_WORK."""
     import ridge
     assert ridge.W == RING_W and ridge.H > 0
-    p = ridge.load_preset(p) if isinstance(p, str) else dict(p); material = ridge.load_material(p.get('material', 'alpine')); p = ridge.configure(p); d, _, Hh, _ = ridge.stage0(); a, h = ridge.prefilter(d, Hh, p.get('prefilter_m', 0)); v = ridge.set_view(a.max(0))
-    near = ridge.near_march(p.get('prefilter_m', 0) or 0); ridge.check_eye_clear(near); ring = cut_ring(d, a, h, p['card_split_km'], near)
+    p = ridge.load_preset(p) if isinstance(p, str) else dict(p); material = ridge.load_material(p.get('material', 'alpine')); p = ridge.configure(p); d, _, Hh, _ = ridge.stage0(); h = ridge.prefilter(d, Hh, p.get('prefilter_m', 0) or 0); a = ridge.elev(h, d[:, None]); v = ridge.set_view(a.max(0))
+    near = ridge.near_march(); ring = cut_ring(d, a, h, p['card_split_km'], near)
     place = dict(id=p['id'], name=p['name'], lat=p['lat'], lon=p['lon'], altitude_km=p['ground_m'] / 1000.0, eye_m=p['eye_m'], tz=p['tz'])
     view = dict(look_az_deg=p['az_center'], plane_h=ridge.H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=v['px_per_deg'], exaggeration=v['exaggeration'], horizon_row=v['horizon_row'], sky_row=v['sky_row'] * ridge.H, near_row=v['near_row'] * ridge.H)
     meta = dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(ridge.NEAR_START_M), log_d_max=math.log(d[-1])), material=material, erosion=ridge.canon_erosion(p.get('erosion')))
