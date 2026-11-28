@@ -61,3 +61,14 @@ Presets (`PRESETS` in `ridgeSheet.ts`; swiss and poster take every key not named
 | painterly-cel-2 / -3 / -4 | painterly with celBands 2 / 3 / 4 |
 
 Named moments (`ridgeSheet.html?named=1`): the six moments of the Sky menu (dawn, morning, noon, golden hour, dusk, night) at the baked place on the December and June solstices, drawn from `momentFor` as the app draws them (`SKY_MOMENTS` in `ridge/skyMoment.ts` is the table tuned by eye from this sheet). Night sets (`ridgeSheet.html`): `?moments=2026-11-24T22:00Z,2026-12-09T20:00Z` pins explicit UTC moments (the sun, moon and stars are those of the moment); `?night=1` renders the next new moon, first quarter and full moon from today (`&from=YYYY-MM-DD`) at four hours each (`&hours=18,21,0,4`, UTC) plus deep dusk of the full-moon evening; `&lines=1` draws the constellation lines (the Sky menu's hidden toggle). Use `&w=300` for the 13-column set. The night look's knobs: `NIGHT_LOOK` in `ridge/nightSky.ts` (star point spread, contrast exponents, moon size, earthshine, line opacity), `NIGHT_CEILING` and `SCOTOPIC` in `ridge/toneMap.ts`, the night `Budget` (key, targets, partial adaptation).
+
+## Ridge crop harness
+
+`crops.cjs` shoots the 20 views of the backdrop through `ridgeLive.html` (five places; noon `190:55` and golden `244:6`; desktop 1920x1080 dpr 1 and phone 390x844 dpr 2; offset 0; `litScale=2` unless the query sets one) and the named regions of `crops.json`, so a look or bake change is judged on the same pixels before and after. Playwright comes from `NODE_PATH` like `drive.cjs`; the GPU is ANGLE d3d11 (`CROPS_ANGLE=swiftshader` for none).
+
+    npx vite --port 5199                                                     # from the repo root
+    node crops.cjs 5199 OUT before                                           # OUT/before/<place>__<sky>__<view>.png and OUT/before/crops/<name>.png
+    node crops.cjs 5199 OUT ls1 "litScale=1" --only fuji__noon__desktop       # a query, a filter on the view names
+    node crops.cjs sheet OUT before after --diff                              # OUT/sheets/before+after/<name>.png: the labelled runs side by side at each region's scale (nearest neighbour, so a stair shows as a stair), then |before - after| x 4
+
+`crops.json` maps `place__sky__view__region` to `{ scale, x, y, w, h }` in the frame's own pixels (the phone frame is 780x1688). `fuji-left-hill-silhouette` is the left hill's outline at scale 4, the region the class-edge stair was found on.

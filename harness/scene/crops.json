@@ -1,0 +1,149 @@
+{
+ "amadablam__golden__desktop__ama-foreground-a": {
+  "scale": 2,
+  "x": 0,
+  "y": 600,
+  "w": 720,
+  "h": 480
+ },
+ "amadablam__golden__desktop__ama-foreground-b": {
+  "scale": 2,
+  "x": 1100,
+  "y": 780,
+  "w": 820,
+  "h": 300
+ },
+ "amadablam__golden__phone__ama-foreground": {
+  "scale": 1,
+  "x": 0,
+  "y": 1040,
+  "w": 780,
+  "h": 648
+ },
+ "amadablam__noon__desktop__ama-foreground-a": {
+  "scale": 2,
+  "x": 0,
+  "y": 600,
+  "w": 720,
+  "h": 480
+ },
+ "amadablam__noon__desktop__ama-foreground-b": {
+  "scale": 2,
+  "x": 1100,
+  "y": 780,
+  "w": 820,
+  "h": 300
+ },
+ "amadablam__noon__phone__ama-foreground": {
+  "scale": 1,
+  "x": 0,
+  "y": 1040,
+  "w": 780,
+  "h": 648
+ },
+ "fuji__golden__desktop__fuji-left-hill": {
+  "scale": 2,
+  "x": 0,
+  "y": 740,
+  "w": 960,
+  "h": 340
+ },
+ "fuji__golden__phone__fuji-left-hill": {
+  "scale": 1,
+  "x": 0,
+  "y": 1200,
+  "w": 780,
+  "h": 488
+ },
+ "fuji__noon__desktop__fuji-left-hill": {
+  "scale": 2,
+  "x": 0,
+  "y": 740,
+  "w": 960,
+  "h": 340
+ },
+ "fuji__noon__desktop__fuji-left-hill-silhouette": {
+  "scale": 4,
+  "x": 330,
+  "y": 795,
+  "w": 320,
+  "h": 90
+ },
+ "fuji__noon__phone__fuji-left-hill": {
+  "scale": 1,
+  "x": 0,
+  "y": 1200,
+  "w": 780,
+  "h": 488
+ },
+ "grandcanyon__golden__desktop__gc-centre-gully": {
+  "scale": 3,
+  "x": 560,
+  "y": 860,
+  "w": 560,
+  "h": 220
+ },
+ "grandcanyon__golden__desktop__gc-foot-left": {
+  "scale": 3,
+  "x": 0,
+  "y": 840,
+  "w": 640,
+  "h": 240
+ },
+ "grandcanyon__golden__phone__gc-foreground": {
+  "scale": 1,
+  "x": 0,
+  "y": 1120,
+  "w": 780,
+  "h": 568
+ },
+ "grandcanyon__noon__desktop__gc-centre-gully": {
+  "scale": 3,
+  "x": 560,
+  "y": 860,
+  "w": 560,
+  "h": 220
+ },
+ "grandcanyon__noon__desktop__gc-foot-left": {
+  "scale": 3,
+  "x": 0,
+  "y": 840,
+  "w": 640,
+  "h": 240
+ },
+ "grandcanyon__noon__phone__gc-foreground": {
+  "scale": 1,
+  "x": 0,
+  "y": 1120,
+  "w": 780,
+  "h": 568
+ },
+ "matterhorn__golden__desktop__matterhorn-dark-face": {
+  "scale": 2,
+  "x": 860,
+  "y": 500,
+  "w": 560,
+  "h": 560
+ },
+ "matterhorn__golden__phone__matterhorn-dark-face": {
+  "scale": 1,
+  "x": 120,
+  "y": 960,
+  "w": 540,
+  "h": 728
+ },
+ "matterhorn__noon__desktop__matterhorn-dark-face": {
+  "scale": 2,
+  "x": 860,
+  "y": 500,
+  "w": 560,
+  "h": 560
+ },
+ "matterhorn__noon__phone__matterhorn-dark-face": {
+  "scale": 1,
+  "x": 120,
+  "y": 960,
+  "w": 540,
+  "h": 728
+ }
+}
