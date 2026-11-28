@@ -1,6 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "title": "ridge-bake manifest v4 and index v1",
+ "title": "ridge-bake manifest v5 and index v1",
  "$defs": {
   "manifest": {
    "type": "object",
@@ -23,7 +23,7 @@
    "additionalProperties": false,
    "properties": {
     "schema": {
-     "const": 4
+     "const": 5
     },
     "baker_version": {
      "type": "integer"
@@ -147,7 +147,9 @@
       "log_d_max",
       "h_min_m",
       "h_max_m",
-      "normal"
+      "normal",
+      "surface",
+      "occlude_log_d"
      ],
      "additionalProperties": false,
      "properties": {
@@ -165,6 +167,12 @@
       },
       "normal": {
        "const": "rt8-up-walls"
+      },
+      "surface": {
+       "const": "h16-wall-share16"
+      },
+      "occlude_log_d": {
+       "type": "number"
       }
      }
     },
@@ -416,7 +424,7 @@
        }
       }
      },
-     "description": "tiles[t][i] is card i in tile t, or null where the card holds nothing in that tile (the client takes its distance from the neighbouring tiles).  Tile t owns the ring columns [tile_w t, tile_w (t + 1)), column c at azimuth (c + 0.5) / ring_w x 360, 0 = north; its files hold [tile_w t - apron, tile_w (t + 1) + apron), wrapping at the ring's end, and are tile_w + 2 apron columns wide.  top and h place the card's band back at its rows of the frame; distance_m = exp(median ln d) of the card's solid pixels in the tile that are neither wall nor near ground, under the near clip (the interior tile_w columns); a tile whose card draws only near ground gets the clip distance.  surface: RGBA, R G the height of the terrain (16 bit, R high) between encoding.h_min_m and h_max_m, B 255 on wall pixels, A coverage; geometry: RGBA, R G the normal (walls face up), B and A the log-distance as 11 bits between encoding.log_d_min (ln 1 m) and log_d_max: v = 128 B + A - 128 over 2^11 - 1 (A is never under 128, so no pixel is transparent)."
+     "description": "tiles[t][i] is card i in tile t, or null where the card holds nothing in that tile (the client takes its distance from the neighbouring tiles).  Tile t owns the ring columns [tile_w t, tile_w (t + 1)), column c at azimuth (c + 0.5) / ring_w x 360, 0 = north; its files hold [tile_w t - apron, tile_w (t + 1) + apron), wrapping at the ring's end, and are tile_w + 2 apron columns wide.  top and h place the card's band back at its rows of the frame; distance_m = exp(median ln d) of the card's solid pixels in the tile that are neither wall nor near ground, under the near clip (the interior tile_w columns); a tile whose card draws only near ground gets the clip distance.  surface: RGBA, R G the height of the terrain (16 bit, R high) between encoding.h_min_m and h_max_m, B the wall flag (128, the extruded face under a ridge) plus the front share of a class edge in the texel: code 0 = no class edge, else 1 + round(15 share) for a share in 0..1 (the share of the texel's covered span held by the surface nearer than encoding.occlude_log_d nats before the farther one behind it; the runtime cuts its class split at 0.5 of the filtered share), A coverage; geometry: RGBA, R G the normal (walls face up), B and A the log-distance as 11 bits between encoding.log_d_min (ln 1 m) and log_d_max: v = 128 B + A - 128 over 2^11 - 1 (A is never under 128, so no pixel is transparent)."
     },
     "bytes": {
      "type": "integer"

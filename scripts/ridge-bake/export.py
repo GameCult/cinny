@@ -1,4 +1,4 @@
-"""Ridge backdrop export: bake a place with ridge.py and write its K+1 G-buffer cards as 32 azimuth tiles each (surface + geometry WebP per card per tile), a manifest v4 and the index.
+"""Ridge backdrop export: bake a place with ridge.py and write its K+1 G-buffer cards as 32 azimuth tiles each (surface + geometry WebP per card per tile), a manifest v5 and the index.
 
   python3 -I scripts/ridge-bake/export.py <place-id> --tiles DIR --out public/ridge/ [--work DIR] [--sheet contact.png] [--switch-index]
   python3 -I scripts/ridge-bake/export.py <place-id> --tiles DIR --vs-erosion --sheet DIR [--work DIR]                        (the erosion sheets: the survey without and with erosion at a spread of strengths)
@@ -15,8 +15,9 @@ sys.path.insert(0, str(HERE))
 from refusal import Refusal
 import numpy as np, imagecodecs
 
-BAKER_VERSION = 10
+BAKER_VERSION = 11
 DIST_BITS = 11                         # the log-distance bit depth of every place (ruling distance-bits-fit-the-cap): the largest of 13, 12, 11, 10 at which every tile of all five places fits TILE_BYTES_MAX, by measurement (the bake report)
+SHARE_LEVELS = 16                      # the front share of a class-edge texel is coded in 16 levels in the low 7 bits of the surface B (0 = no edge, 1..16 = the share in 15ths)
 RING_W = 6400                          # the ring's columns (ridge.W, asserted in bake_place): column c is at azimuth (c + 0.5) / RING_W x 360, column 0 = north
 TILES = 32                             # azimuth tiles of the ring, each card cut into TILES files per kind (ruling ridge-camera-full-ring: the client loads the arc near its heading)
 TILE_W = RING_W // TILES               # 200 columns = 11.25 degrees owned by a tile
@@ -52,19 +53,19 @@ _file = _obj(file=_str, bytes=_int)
 _rgb = {'type': 'array', 'minItems': 3, 'maxItems': 3, 'items': _num}
 _material = dict(_obj(base=_rgb, ramps={'type': 'array', 'items': _obj(from_m=_num, to_m=_num, colour=_rgb)}, steep=_objnull(colour=_rgb), snow=_objnull(from_m=_num, to_m=_num, colour=_rgb)), description="The place's authored ground material (places.json materials, ridge.check_material), copied here: the client shades the surface's height with it.")
 _erosion = _objnull(amplitude_m=_num, cell_m=_num, octaves=_int, gully_weight=_num, detail=_num, fade_low_m=_num, fade_high_m=_num)
-SCHEMA = {'$schema': 'https://json-schema.org/draft/2020-12/schema', 'title': 'ridge-bake manifest v4 and index v1', '$defs': {
-    'manifest': _obj(schema={'const': 4}, baker_version=_int, bake_id=_str,
+SCHEMA = {'$schema': 'https://json-schema.org/draft/2020-12/schema', 'title': 'ridge-bake manifest v5 and index v1', '$defs': {
+    'manifest': _obj(schema={'const': 5}, baker_version=_int, bake_id=_str,
         place=_obj(id=_str, name=_str, lat=_num, lon=_num, altitude_km=_num, eye_m=_num, tz=_tz),
         view=_obj(look_az_deg=_num, ring_w={'const': RING_W}, tile_w={'const': TILE_W}, tiles={'const': TILES}, apron={'const': APRON}, plane_h=_int, px_per_deg_h=_num, px_per_deg_v=_num, exaggeration=_num, horizon_row=_num, sky_row=_num, near_row=_num),
         curvature=_obj(r_earth_m=_num, k_ref=_num),
-        encoding=_obj(log_d_min=_num, log_d_max=_num, h_min_m=_num, h_max_m=_num, normal={'const': 'rt8-up-walls'}),
+        encoding=_obj(log_d_min=_num, log_d_max=_num, h_min_m=_num, h_max_m=_num, normal={'const': 'rt8-up-walls'}, surface={'const': 'h16-wall-share16'}, occlude_log_d=_num),
         material=_material,
         erosion=dict(_erosion, description="The erosion detail knobs the surface was baked with (places.json erosion, canonical), null for none.  Provenance only: the runtime never reads it."),
         camera=dict(_obj(r_max_m=_num, r_max_forward_m=_num), description="r_max_m (every camera angle on its circle) and r_max_forward_m (the camera on its heading) are the offsets up to which the linear slide holds (the fit error at most FIT_PX_MAX card px) for the NEAREST solid terrain (at or beyond the near clip, ridge.NEAR_CLIP_M, 500 m) that each card draws in each tile, not for the tile's median distance_m; a tile whose card 0 draws only near ground (under the clip) is slid at the clip distance (its distance_m) and binds at 500 m. The ground under the clip is drawn by card 0 from the near march and is otherwise not measured."),
         cards={'type': 'array', 'minItems': 1, 'maxItems': MAX_CARDS, 'items': _obj(near_m=_numnull, far_m=_numnull),
             'description': "nearest first; the runtime paints the list last to first.  near_m and far_m are the median seam depths over the ring, null at the ends."},
         tiles={'type': 'array', 'minItems': TILES, 'maxItems': TILES, 'items': {'type': 'array', 'minItems': 1, 'maxItems': MAX_CARDS, 'items': _objnull(top=_int, h=_int, distance_m=_num, surface=_file, geometry=_file)},
-            'description': "tiles[t][i] is card i in tile t, or null where the card holds nothing in that tile (the client takes its distance from the neighbouring tiles).  Tile t owns the ring columns [tile_w t, tile_w (t + 1)), column c at azimuth (c + 0.5) / ring_w x 360, 0 = north; its files hold [tile_w t - apron, tile_w (t + 1) + apron), wrapping at the ring's end, and are tile_w + 2 apron columns wide.  top and h place the card's band back at its rows of the frame; distance_m = exp(median ln d) of the card's solid pixels in the tile that are neither wall nor near ground, under the near clip (the interior tile_w columns); a tile whose card draws only near ground gets the clip distance.  surface: RGBA, R G the height of the terrain (16 bit, R high) between encoding.h_min_m and h_max_m, B 255 on wall pixels, A coverage; geometry: RGBA, R G the normal (walls face up), B and A the log-distance as DIST_BITS bits between encoding.log_d_min (ln 1 m) and log_d_max: v = 128 B + A - 128 over 2^DIST_BITS - 1 (A is never under 128, so no pixel is transparent).".replace("DIST_BITS", str(DIST_BITS))},
+            'description': "tiles[t][i] is card i in tile t, or null where the card holds nothing in that tile (the client takes its distance from the neighbouring tiles).  Tile t owns the ring columns [tile_w t, tile_w (t + 1)), column c at azimuth (c + 0.5) / ring_w x 360, 0 = north; its files hold [tile_w t - apron, tile_w (t + 1) + apron), wrapping at the ring's end, and are tile_w + 2 apron columns wide.  top and h place the card's band back at its rows of the frame; distance_m = exp(median ln d) of the card's solid pixels in the tile that are neither wall nor near ground, under the near clip (the interior tile_w columns); a tile whose card draws only near ground gets the clip distance.  surface: RGBA, R G the height of the terrain (16 bit, R high) between encoding.h_min_m and h_max_m, B the wall flag (128, the extruded face under a ridge) plus the front share of a class edge in the texel: code 0 = no class edge, else 1 + round(15 share) for a share in 0..1 (the share of the texel's covered span held by the surface nearer than encoding.occlude_log_d nats before the farther one behind it; the runtime cuts its class split at 0.5 of the filtered share), A coverage; geometry: RGBA, R G the normal (walls face up), B and A the log-distance as DIST_BITS bits between encoding.log_d_min (ln 1 m) and log_d_max: v = 128 B + A - 128 over 2^DIST_BITS - 1 (A is never under 128, so no pixel is transparent).".replace("DIST_BITS", str(DIST_BITS))},
         bytes=_int,
         attribution=_obj(credit_line=_str, licence=_str, dem_source=_str, url=_str)),
     'index': _obj(schema={'const': 1}, default=_str, places={'type': 'object', 'additionalProperties': _str})}}
@@ -111,10 +112,10 @@ def validate_manifest(m):
 
 # ------------------------------------------------------------------------------------ cards -> bytes
 def u8(a): return np.clip(np.rint(np.asarray(a) * 255.0), 0, 255).astype(np.uint8)
-def encode_surface(h, enc, wall, alpha):
-    """Lossless RGBA of the terrain surface of a card: R, G = the height h (m) as 16 bits (R high) over enc h_min_m..h_max_m, B = 255 on wall pixels (the extruded face under a ridge) else 0, A = the straight coverage.  Under a zero alpha every channel is zero."""
+def encode_surface(h, enc, wall, alpha, share):
+    """Lossless RGBA of the terrain surface of a card: R, G = the height h (m) as 16 bits (R high) over enc h_min_m..h_max_m, B = 128 on wall pixels (the extruded face under a ridge) plus the share code (0 where share is 1, no class edge in the texel, else 1 + round(15 share), codes 1 to SHARE_LEVELS), A = the straight coverage.  Under a zero alpha every channel is zero."""
     a = u8(alpha); q = np.clip(np.rint((np.asarray(h, np.float64) - enc['h_min_m']) / (enc['h_max_m'] - enc['h_min_m']) * 65535), 0, 65535).astype(np.uint16); live = a > 0
-    return bytes(imagecodecs.webp_encode(np.dstack([np.where(live, q >> 8, 0), np.where(live, q & 255, 0), np.where(live & np.asarray(wall, bool), 255, 0), a]).astype(np.uint8), lossless=True))
+    return bytes(imagecodecs.webp_encode(np.dstack([np.where(live, q >> 8, 0), np.where(live, q & 255, 0), np.where(live, 128 * np.asarray(wall, np.int64) + np.where(np.asarray(share) < 1, 1 + np.rint(15 * np.asarray(share, np.float64)).astype(np.int64), 0), 0), a]).astype(np.uint8), lossless=True))
 def encode_geometry(n_r, n_t, logd, enc, wall=None):
     """Lossless RGBA, no transparent pixel: R, G = (n_r + 1) / 2, (n_t + 1) / 2 ('rt8-up-walls'; a wall pixel, the extruded face under a ridge, writes the face-up normal n_r = n_t = 0, flagged in the surface file); B and A = the log-distance as DIST_BITS bits: b = (logd - log_d_min) / (log_d_max - log_d_min), v = clip(round(b x (2^DIST_BITS - 1)), 0, 2^DIST_BITS - 1), B = v >> 7, A = 128 + (v & 127).  A is never under 128, so no encoder or browser premultiplication touches R, G or B.  Decode: v = 128 B + A - 128.
     The range starts at the nearest distance any pixel holds, NEAR_START_M, so no pixel clamps; a step is span / (2^DIST_BITS - 1) of the log-distance (0.56% of the distance over 1 m to 100 km at 11 bits).  The runtime reads the distance only for the pixel footprint (which octave of micro-relief to draw, 0.008 octave a step) and the fade, far below anything the cel bands show."""
@@ -224,7 +225,7 @@ def write_bake(out, place, view, meta, packed, opaque, default=None, switch_inde
         try: check_cover([(e['top'], pair[0][..., 3] / 255.0) for e, pair in zip(row, drow) if e], opaque[t])
         except Refusal as ex: raise Refusal(f'tile {t}: {ex}')
     out = Path(out)
-    manifest = dict(schema=4, baker_version=BAKER_VERSION, bake_id=BAKE_ID_BLANK, place=place, view=dict(view, ring_w=RING_W, tile_w=TILE_W, tiles=TILES, apron=APRON), curvature=meta['curvature'], encoding=dict(packed['encoding'], normal='rt8-up-walls'), material=meta['material'], erosion=meta['erosion'], camera=dict(r_max_m=camera['r_max_m'], r_max_forward_m=camera['r_max_forward_m']),
+    manifest = dict(schema=5, baker_version=BAKER_VERSION, bake_id=BAKE_ID_BLANK, place=place, view=dict(view, ring_w=RING_W, tile_w=TILE_W, tiles=TILES, apron=APRON), curvature=meta['curvature'], encoding=dict(packed['encoding'], normal='rt8-up-walls', surface='h16-wall-share16', occlude_log_d=ridge.OCCLUDE_LOGD), material=meta['material'], erosion=meta['erosion'], camera=dict(r_max_m=camera['r_max_m'], r_max_forward_m=camera['r_max_forward_m']),
                     cards=[dict(near_m=c['near_m'], far_m=c['far_m']) for c in cards],
                     tiles=[[None if e is None else dict(top=e['top'], h=pair[0].shape[0], distance_m=e['distance_m'], surface=dict(file=tile_file(i, t, 'surface'), bytes=len(e['surface'])), geometry=dict(file=tile_file(i, t, 'geometry'), bytes=len(e['geometry'])))
                              for i, (e, pair) in enumerate(zip(row, drow))] for t, (row, drow) in enumerate(zip(tiles, dec))], bytes=sum(tile_bytes), attribution=ATTRIBUTION)
@@ -277,21 +278,21 @@ def pack(bake):
     sm = bake['seams']; sp = bake['splits_km']; k = len(sp) + 1; ppd = bake['view']['px_per_deg_h']; inner = slice(APRON, APRON + TILE_W); enc = height_range(bake)
     for i in range(k):
         if all(tile[i]['alpha'].shape[0] == 0 for tile in bake['cards']): raise Refusal(f"card {i} is empty: it lies between the splits {' and '.join(f'{sp[j]:g} km' for j in (i - 1, i) if 0 <= j < len(sp))} (card_split_km {sp}) and holds no terrain nothing nearer hides; move or remove a split")
-    tiles, dist, near, bands = [], [], [], []; any_solid = [False] * k
+    tiles, dist, near, bands = [], [], [], []; any_solid = [False] * k; edge = 0
     for tile in bake['cards']:
         row, drow, nrow, brow = [], [], [], []
         for i, c in enumerate(tile):
             if c['alpha'].shape[0] == 0: row.append(None); drow.append(None); nrow.append(None); continue
-            al, wl, ld, nr = c['alpha'][:, inner], c['wall'][:, inner], c['logd'][:, inner], c['near'][:, inner]; solid = (al >= 0.5) & ~wl & ~nr; any_solid[i] |= bool(solid.any())
+            al, wl, ld, nr = c['alpha'][:, inner], c['wall'][:, inner], c['logd'][:, inner], c['near'][:, inner]; solid = (al >= 0.5) & ~wl & ~nr; any_solid[i] |= bool(solid.any()); edge += int(((c['share'][:, inner] < 1) & (al > 0)).sum())
             pool = next(((m, l) for m, l in ((solid, ld), ((al > 0) & ~wl & ~nr, ld), ((al > 0) & ~nr, ld), ((c['alpha'] > 0) & ~c['near'], c['logd'])) if m.any()), None)
             dm = float(np.exp(np.median(pool[1][pool[0]]))) if pool else ridge.NEAR_CLIP_M; nrow.append(min((v for v in (float(np.exp(ld[solid].min())) if solid.any() else None, ridge.NEAR_CLIP_M if ((al >= 0.5) & nr).any() else None) if v is not None), default=None))   # the nearest terrain the card draws in this tile: its solid pixels, and its near pixels as terrain at the clip (they are drawn at the clip whatever else the tile holds); None where it draws only wall or faint pixels
-            row.append(dict(top=c['top'], surface=encode_surface(c['h'], enc, c['wall'], c['alpha']), geometry=encode_geometry(c['n_r'], c['n_t'], c['logd'], enc, c['wall']), distance_m=dm)); drow.append(dm); brow.append(c['alpha'].shape[0])
+            row.append(dict(top=c['top'], surface=encode_surface(c['h'], enc, c['wall'], c['alpha'], c['share']), geometry=encode_geometry(c['n_r'], c['n_t'], c['logd'], enc, c['wall']), distance_m=dm)); drow.append(dm); brow.append(c['alpha'].shape[0])
         tiles.append(row); dist.append(drow); near.append(nrow); bands.append(brow)
     for i in range(k):
         if not any_solid[i]: raise Refusal(f'card {i} holds no solid terrain apart from its wall rows')
     r_max = solve_r_max(near, bands, ppd); r_fwd = solve_r_max(near, bands, ppd, phis=1); rmin = min(row[0] for row in near if row[0] is not None); n = run_tiles(r_fwd, rmin); worst = np.nanmax(fit_table(near, r_max, ppd), axis=0)
     cards = [dict(near_m=float(np.median(sm[i - 1])) if i else None, far_m=float(np.median(sm[i])) if i < len(sm) else None) for i in range(k)]
-    return dict(cards=cards, tiles=tiles, encoding=enc, camera=dict(r_max_m=r_max, r_max_forward_m=r_fwd), report=dict(fit_px=[float(x) for x in worst], run_tiles=n, resident_bytes=resident_bytes(bands, n), nearest_m=rmin))   # nearest_m: the nearest solid terrain of the place
+    return dict(cards=cards, tiles=tiles, encoding=enc, camera=dict(r_max_m=r_max, r_max_forward_m=r_fwd), report=dict(fit_px=[float(x) for x in worst], run_tiles=n, resident_bytes=resident_bytes(bands, n), nearest_m=rmin, edge_texels=edge, worst_tile_bytes=max(sum(len(e['surface']) + len(e['geometry']) for e in row if e) for row in tiles)))   # nearest_m: the nearest solid terrain of the place
 
 SHEET_GAP = 6                          # dark rows between the panels of a stacked sheet
 def shade(albedo, n_r, n_t):
@@ -375,6 +376,7 @@ def main(argv=None):
     bake = bake_place(a.place)
     if a.sheet: Path(a.sheet).write_bytes(sheet(bake))
     packed = pack(bake); rp = packed['report']
+    print(f"{a.place}: worst tile {rp['worst_tile_bytes']} B of {TILE_BYTES_MAX}{' OVER' if rp['worst_tile_bytes'] > TILE_BYTES_MAX else ''}; {rp['edge_texels']} class-edge texels (share < 1)", file=sys.stderr, flush=True)
     print(f"r_max_m {packed['camera']['r_max_m']:g}  r_max_forward_m {packed['camera']['r_max_forward_m']:g}  nearest card {rp['nearest_m']:.0f} m  resident run {rp['run_tiles']} tiles = {rp['resident_bytes']} bytes  worst fit error per card (card px, bound {FIT_PX_MAX:g}) {[round(x, 1) for x in rp['fit_px']]}", file=sys.stderr, flush=True)
     dest = write_bake(a.out, bake['place'], bake['view'], bake['meta'], packed, bake['opaque'], switch_index=a.switch_index); print(dest); return 0
 

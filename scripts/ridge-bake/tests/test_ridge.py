@@ -218,7 +218,7 @@ def _toy(dists=(3000.0, 15000.0, 50000.0), bands=(300, 400, 500), tops=(300, 150
     n = export.TILE_W + 2 * export.APRON; x = np.arange(n); tile = []; k = len(dists)
     for i in range(k):
         ld = np.log(dists[i] * (1 + amp * np.sin(x * 0.3)))[None, :].repeat(bands[i], 0).astype(np.float32)
-        tile.append(dict(top=tops[i], alpha=np.ones((bands[i], n), np.float32), h=np.full((bands[i], n), 1500.0, np.float32), n_r=np.full((bands[i], n), 0.1, np.float32), n_t=np.full((bands[i], n), -0.1, np.float32), logd=ld, wall=np.zeros((bands[i], n), bool), near=np.zeros((bands[i], n), bool)))
+        tile.append(dict(top=tops[i], alpha=np.ones((bands[i], n), np.float32), h=np.full((bands[i], n), 1500.0, np.float32), n_r=np.full((bands[i], n), 0.1, np.float32), n_t=np.full((bands[i], n), -0.1, np.float32), logd=ld, wall=np.zeros((bands[i], n), bool), near=np.zeros((bands[i], n), bool), share=np.ones((bands[i], n), np.float32)))
     comp = export.composite_alpha([(c['top'], c['alpha']) for c in tile], H, n)
     return dict(cards=[[dict(c) for c in tile] for _ in range(export.TILES)], splits_km=[6.0 * (j + 1) for j in range(k - 1)], seams=np.tile(np.array(dists[:-1])[:, None] * 0.5, (1, W)), opaque=[comp.copy() for _ in range(export.TILES)],
                 view=dict(look_az_deg=36.0, plane_h=H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=100.0, exaggeration=5.0, horizon_row=60.0, sky_row=24.0, near_row=396.0), meta=dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(500.0), log_d_max=math.log(100000.0)), material=ALPINE, erosion=None),
@@ -231,21 +231,22 @@ def _refuses(out, b, packed, why, **kw):
     except Exception as e: assert False, ('refused by a crash, not by a Refusal', why, repr(e))
     else: assert False, why
 def _pins():
-    assert (export.RING_W, export.TILES, export.TILE_W, export.APRON, export.MAX_CARDS, export.BAKER_VERSION) == (6400, 32, 200, 3, 6, 10), 'the ring layout is pinned'
+    assert (export.RING_W, export.TILES, export.TILE_W, export.APRON, export.MAX_CARDS, export.BAKER_VERSION) == (6400, 32, 200, 3, 6, 11), 'the ring layout is pinned'
     assert (export.TILE_BYTES_MAX, export.PLACE_BYTES_MAX, export.RESIDENT_BYTES_MAX, export.FIT_PX_MAX, export.R_MAX_FLOOR_M, export.PHI_STEPS) == (235_000, 7_500_000, 20_000_000, 24.0, 25.0, 24), 'the budgets and the fit bound are pinned'
     assert abs(export.HFOV_MAX_DEG - 72 / 1.1) < 1e-12
 
-def test_schema4():
-    """The schema 4 manifest validates; a tile array of the wrong length, a missing apron, a file named for another tile, and any key of schema 2 left behind (the camera's heading range and offset, the window, the plane width, the card's median and scale, the whole-bake w and h) are refused; the schema file is pinned; the layout constants are pinned."""
+def test_schema5():
+    """The schema 5 manifest validates (encoding.surface 'h16-wall-share16', occlude_log_d = ridge.OCCLUDE_LOGD); schema 4 and another surface layout are refused; a tile array of the wrong length, a missing apron, a file named for another tile, and any key of schema 2 left behind (the camera's heading range and offset, the window, the plane width, the card's median and scale, the whole-bake w and h) are refused; the schema file is pinned; the layout constants are pinned."""
     _pins(); d = tempfile.mkdtemp()
     try:
         b = _toy(); pk = export.pack(b); dest = _write(d, b, pk); m = json.load(open(dest / 'manifest.json')); export.validate_manifest(m); mk = lambda: json.loads(json.dumps(m))
-        assert m['schema'] == 4 and m['baker_version'] == export.BAKER_VERSION == 10 and set(m['view']) >= {'ring_w', 'tile_w', 'tiles', 'apron'} and 'rows_above' not in m['view'] and m['camera'] == dict(r_max_m=pk['camera']['r_max_m'], r_max_forward_m=pk['camera']['r_max_forward_m']) and m['camera']['r_max_forward_m'] >= m['camera']['r_max_m'] and len(m['tiles']) == 32 and 'w' not in m and 'h' not in m
+        assert m['schema'] == 5 and m['baker_version'] == export.BAKER_VERSION == 11 and m['encoding']['surface'] == 'h16-wall-share16' and m['encoding']['occlude_log_d'] == ridge.OCCLUDE_LOGD == 0.35 and export.SHARE_LEVELS == 16 and set(m['view']) >= {'ring_w', 'tile_w', 'tiles', 'apron'} and 'rows_above' not in m['view'] and m['camera'] == dict(r_max_m=pk['camera']['r_max_m'], r_max_forward_m=pk['camera']['r_max_forward_m']) and m['camera']['r_max_forward_m'] >= m['camera']['r_max_m'] and len(m['tiles']) == 32 and 'w' not in m and 'h' not in m
         def bad(f, why):
             x = mk(); f(x)
             try: export.validate_manifest(x)
             except export.Refusal: return
             raise AssertionError(why)
+        bad(lambda x: x.update(schema=4), 'schema 4 validated'); bad(lambda x: x['encoding'].update(surface='h16-wall'), 'another surface layout validated'); bad(lambda x: x['encoding'].pop('occlude_log_d'), 'a manifest without its class threshold validated')
         bad(lambda x: x['camera'].pop('r_max_forward_m'), 'a camera without its forward offset validated'); bad(lambda x: x['camera'].pop('r_max_m'), 'a camera without its offset validated')
         bad(lambda x: x['tiles'].pop(), 'a manifest of 31 tiles validated'); bad(lambda x: x['tiles'][3].pop(), 'a tile with a card missing validated'); bad(lambda x: x['tiles'][3].append(None), 'a tile with an extra card validated'); bad(lambda x: x['view'].pop('apron'), 'a missing apron validated')
         bad(lambda x: x['view'].update(apron=0), 'an apron of 0 validated'); bad(lambda x: x['tiles'][2][1]['surface'].update(file='card-1-t03-surface.webp'), 'a file named for another tile validated')
@@ -256,7 +257,7 @@ def test_schema4():
         bad(lambda x: x['tiles'][0][0].update(distance_m='far'), 'a distance that is not a number validated'); bad(lambda x: x['place'].update(tz='Mars/Olympus'), 'a zone the system does not know validated')
         assert json.load(open(os.path.join(SRC, 'ridge-bake.schema.json'))) == json.loads(json.dumps(export.SCHEMA)), 'ridge-bake.schema.json is stale (export.py --write-schema)'
     finally: shutil.rmtree(d)
-def test_manifest_v4_writer():
+def test_manifest_v5_writer():
     """Two packs of one bake give the same bytes and bake_id; tiles[t][i] files are where the manifest says with the sizes it says and decode to tile_w + 2 apron columns; the bake_id is the sha256 of the files tile-major, then card, surface then geometry; the index points at the dir, a
     rebake replaces the old dir, cards are nearest first with their seam medians, the attribution is the four pinned strings."""
     d = tempfile.mkdtemp()
@@ -295,7 +296,7 @@ def test_tile_crop_and_null():
             for c, e in zip(b['cards'][t], m['tiles'][t]):
                 rows = np.flatnonzero(np.rint(_tile_canvas(c) * 255).max(1) > 0); assert e['top'] == rows[0] and e['h'] == rows[-1] - rows[0] + 1 == c['alpha'].shape[0], (t, e, rows[0], rows[-1])
                 col = export.decode((dest / e['surface']['file']).read_bytes()); assert col.shape[:2] == (e['h'], export.TILE_W + 2 * export.APRON) and np.abs(col[..., 3].astype(int) - np.rint(c['alpha'] * 255)).max() == 0, 'the written alpha is not the card alpha'
-        t0 = _toy(); cs = [[dict(c) for c in tile] for tile in t0['cards']]; empty = dict(top=0, alpha=np.zeros((0, TW), np.float32), h=np.zeros((0, TW), np.float32), n_r=np.zeros((0, TW), np.float32), n_t=np.zeros((0, TW), np.float32), logd=np.zeros((0, TW), np.float32), wall=np.zeros((0, TW), bool))
+        t0 = _toy(); cs = [[dict(c) for c in tile] for tile in t0['cards']]; empty = dict(top=0, alpha=np.zeros((0, TW), np.float32), h=np.zeros((0, TW), np.float32), n_r=np.zeros((0, TW), np.float32), n_t=np.zeros((0, TW), np.float32), logd=np.zeros((0, TW), np.float32), wall=np.zeros((0, TW), bool), near=np.zeros((0, TW), bool), share=np.zeros((0, TW), np.float32))
         cs[5][2] = empty; op = [x.copy() for x in t0['opaque']]; op[5] = export.composite_alpha([(c['top'], c['alpha']) for c in cs[5] if c['alpha'].shape[0]], H, TW); b5 = dict(t0, cards=cs, opaque=op); pk5 = export.pack(b5)
         assert pk5['tiles'][5][2] is None and pk5['tiles'][4][2] is not None; dest = _write(d + '/null', b5, pk5); m5 = json.load(open(dest / 'manifest.json')); assert m5['tiles'][5][2] is None and not (dest / export.tile_file(2, 5, 'surface')).exists() and (dest / export.tile_file(2, 4, 'surface')).exists()
         for i, why in ((1, '20 km'), (2, '55 km')):
@@ -317,11 +318,11 @@ def test_cover_and_size_refusals_write_nothing():
     rows are refused, and nothing is written."""
     d = tempfile.mkdtemp()
     try:
-        b = _toy(); pk = export.pack(b); c = b['cards'][3][2]; hole = c['alpha'].copy(); hole[:, 100:140] = 0; bad = [list(r) for r in pk['tiles']]; bad[3][2] = dict(bad[3][2], surface=export.encode_surface(c['h'], pk['encoding'], c['wall'], hole)); _refuses(d + '/hole', b, dict(pk, tiles=bad), 'a bake whose card leaves a hole was written')
+        b = _toy(); pk = export.pack(b); c = b['cards'][3][2]; hole = c['alpha'].copy(); hole[:, 100:140] = 0; bad = [list(r) for r in pk['tiles']]; bad[3][2] = dict(bad[3][2], surface=export.encode_surface(c['h'], pk['encoding'], c['wall'], hole, c['share'])); _refuses(d + '/hole', b, dict(pk, tiles=bad), 'a bake whose card leaves a hole was written')
         try: _write(d + '/hole', b, dict(pk, tiles=bad))
         except export.Refusal as e: assert 'tile 3' in str(e), str(e)
         off = [list(r) for r in pk['tiles']]; off[7][0] = dict(off[7][0], top=H - 5); _refuses(d + '/off', b, dict(pk, tiles=off), 'a card leaving the frame was written')
-        narrow = [list(r) for r in pk['tiles']]; c0 = b['cards'][2][0]; narrow[2][0] = dict(narrow[2][0], surface=export.encode_surface(c0['h'][:, 2:-2], pk['encoding'], c0['wall'][:, 2:-2], c0['alpha'][:, 2:-2]), geometry=export.encode_geometry(c0['n_r'][:, 2:-2], c0['n_t'][:, 2:-2], c0['logd'][:, 2:-2], b['meta']['encoding'])); _refuses(d + '/apron', b, dict(pk, tiles=narrow), 'a tile without its apron was written')
+        narrow = [list(r) for r in pk['tiles']]; c0 = b['cards'][2][0]; narrow[2][0] = dict(narrow[2][0], surface=export.encode_surface(c0['h'][:, 2:-2], pk['encoding'], c0['wall'][:, 2:-2], c0['alpha'][:, 2:-2], c0['share'][:, 2:-2]), geometry=export.encode_geometry(c0['n_r'][:, 2:-2], c0['n_t'][:, 2:-2], c0['logd'][:, 2:-2], b['meta']['encoding'])); _refuses(d + '/apron', b, dict(pk, tiles=narrow), 'a tile without its apron was written')
         try: _write(d + '/apron', b, dict(pk, tiles=narrow))
         except export.Refusal as e: assert 'apron' in str(e), str(e)
         mism = [list(r) for r in pk['tiles']]; mism[4][1] = dict(mism[4][1], geometry=export.encode_geometry(c0['n_r'][:50], c0['n_t'][:50], c0['logd'][:50], b['meta']['encoding'])); _refuses(d + '/size', b, dict(pk, tiles=mism), 'a surface and geometry of two sizes were written')
@@ -330,7 +331,7 @@ def test_cover_and_size_refusals_write_nothing():
 ENC4 = dict(log_d_min=0.0, log_d_max=1.0, h_min_m=0.0, h_max_m=1.0)
 def _flat_entry(top, h, w=export.TILE_W + 2 * export.APRON, seed=0, noise=False, distance_m=1000.0):
     rng = np.random.default_rng(seed); alpha = np.ones((h, w), np.float32); rgb = rng.random((h, w)).astype(np.float32) if noise else np.full((h, w), 0.5, np.float32); geo = rng.random((h, w)).astype(np.float32) if noise else np.full((h, w), 0.5, np.float32)
-    enc = ENC4; return dict(top=top, surface=export.encode_surface(rgb, enc, np.zeros((h, w), bool), alpha), geometry=export.encode_geometry(geo, geo, geo, enc), distance_m=distance_m)
+    enc = ENC4; return dict(top=top, surface=export.encode_surface(rgb, enc, np.zeros((h, w), bool), alpha, np.ones((h, w))), geometry=export.encode_geometry(geo, geo, geo, enc), distance_m=distance_m)
 def test_card_cap_refusals():
     """A preset with 6 splits, or splits not increasing, is refused by load_preset before any march; a bake of 7 cards is refused; 6 cards that fit the budgets are written; 6 full-frame cards in every tile (the lit canvases of 13 tiles are 38 MB) are refused and write nothing."""
     d = tempfile.mkdtemp()
@@ -502,7 +503,7 @@ def test_written_cards_decode_to_the_cards_in_memory():
             for c, rec in zip(b['cards'][t], m['tiles'][t]):
                 sf = export.decode((dest / rec['surface']['file']).read_bytes()); geo = export.decode((dest / rec['geometry']['file']).read_bytes()); al = c['alpha']; wall = c['wall']; nr = c['near']; live = al > 0; solid = live & ~wall & ~nr; part = (al > 0.05) & (al < 0.95) & ~wall & ~nr; partial_seen += int(part.sum()); near_seen += int((nr & live).sum()); wall_seen += int((wall & live).sum())
                 assert (sf[..., 3] == np.rint(al * 255)).all(), 'alpha is not exact'; hh = enc['h_min_m'] + (sf[..., 0].astype(int) * 256 + sf[..., 1]) / 65535.0 * hs; assert np.abs(hh - c['h'])[live].max() <= hs / 65535.0 * 0.5 + 1e-3, ('the height is off', float(np.abs(hh - c['h'])[live].max()))
-                assert ((sf[..., 2] == 255) == (wall & live)).all() and (sf[..., 2][~wall] == 0).all(), 'the wall flag is not B = 255 on exactly the wall pixels'; assert (sf[..., :3][~live] == 0).all(), 'a zero alpha carries data'
+                assert ((sf[..., 2] >= 128) == (wall & live)).all() and (sf[..., 2][~live] == 0).all(), 'the wall flag is not bit 7 of B on exactly the wall pixels'; code = sf[..., 2] & 127; assert (code[live] == np.where(c['share'][live] < 1, 1 + np.rint(15 * c['share'][live]), 0)).all(), 'B is not the share code'; assert (sf[..., :3][~live] == 0).all(), 'a zero alpha carries data'
                 assert (geo[..., 3] >= 128).all(); q = 1.0 / 255 + 1e-6; assert (geo[..., 0][wall] == 128).all() and (geo[..., 1][wall] == 128).all(), 'a wall is not written face up'
                 assert np.abs(geo[..., 0] / 255.0 * 2 - 1 - c['n_r'])[solid].max() < 2 * q and np.abs(geo[..., 1] / 255.0 * 2 - 1 - c['n_t'])[solid].max() < 2 * q, 'a normal channel is off or swapped'
                 assert np.abs(_dist(geo, enc) - c['logd'])[live].max() < span / (2 ** export.DIST_BITS - 1) * 0.5 + 2e-6, 'the log-distance is off or not over the encoding range'
@@ -764,15 +765,15 @@ def test_rays_key_names_the_kernel():
 def test_surface_round_trips_height_wall_alpha():
     """encode_surface then decode: the height within half a step of the 16-bit range, the wall flag on exactly the wall pixels with coverage, the alpha exact, every channel zero under a zero alpha."""
     rng = np.random.default_rng(3); h = rng.random((40, 50)) * 4300 + 100; al = rng.random((40, 50)); al[rng.random(al.shape) < 0.3] = 0; al[:, :5] = 1; wall = rng.random(al.shape) < 0.4; enc = dict(h_min_m=90.0, h_max_m=4410.0)
-    b = export.encode_surface(h, enc, wall, al); s = export.decode(b); live = s[..., 3] > 0; assert (s[..., 3] == np.rint(al * 255)).all() and live.any() and (~live).any()
+    share = np.where(rng.random(al.shape) < 0.3, rng.random(al.shape), 1.0); share[0, :4] = (0.0, 0.5, 1.0, 0.99); al[0, :4] = 1; b = export.encode_surface(h, enc, wall, al, share); s = export.decode(b); live = s[..., 3] > 0; assert (s[..., 3] == np.rint(al * 255)).all() and live.any() and (~live).any()
     got = enc['h_min_m'] + (s[..., 0].astype(int) * 256 + s[..., 1]) / 65535.0 * (enc['h_max_m'] - enc['h_min_m']); assert np.abs(got - h)[live].max() <= (4320 / 65535) * 0.5 + 1e-9, float(np.abs(got - h)[live].max())
-    assert ((s[..., 2] == 255) == (wall & live)).all() and (s[~live][..., :3] == 0).all(), 'the wall flag or the zero alpha is wrong'; full = export.decode(export.encode_surface(h, enc, wall, np.ones_like(al))); assert full.shape[-1] == 4 and (full[..., 3] == 255).all()
-def test_schema4_writer_and_material_in_manifest():
-    """The manifest validates as schema 4 with surface and geometry entries, the height range and the place's material; a material change is a new bake id; a malformed material, a schema 3 colour entry, the old normal code and an empty height range are refused."""
+    assert ((s[..., 2] >= 128) == (wall & live)).all() and (s[~live][..., :3] == 0).all(), 'the wall flag or the zero alpha is wrong'; code = (s[..., 2] & 127).astype(int); assert (code[live] == np.where(share[live] < 1, 1 + np.rint(15 * share[live]), 0)).all() and (code[0, :4] == (1, 9, 0, 16)).all() and code.max() <= 16, 'the share code is not 0 for no edge, else 1 + round(15 share)'; full = export.decode(export.encode_surface(h, enc, wall, np.ones_like(al), share)); assert full.shape[-1] == 4 and (full[..., 3] == 255).all()
+def test_schema5_writer_and_material_in_manifest():
+    """The manifest validates as schema 5 with surface and geometry entries, the height range and the place's material; a material change is a new bake id; a malformed material, a schema 3 colour entry, the old normal code and an empty height range are refused."""
     d = tempfile.mkdtemp()
     try:
         b = _toy(); pk = export.pack(b); a = _write(d + '/a', b, pk); m = json.load(open(a / 'manifest.json')); export.validate_manifest(m)
-        assert m['schema'] == 4 and m['material'] == ALPINE and m['view']['apron'] == 3 and set(m['tiles'][0][0]) == {'top', 'h', 'distance_m', 'surface', 'geometry'} and m['encoding']['h_min_m'] < m['encoding']['h_max_m'] and m['encoding']['normal'] == 'rt8-up-walls'
+        assert m['schema'] == 5 and m['material'] == ALPINE and m['view']['apron'] == 3 and set(m['tiles'][0][0]) == {'top', 'h', 'distance_m', 'surface', 'geometry'} and m['encoding']['h_min_m'] < m['encoding']['h_max_m'] and m['encoding']['normal'] == 'rt8-up-walls'
         b2 = dict(b, meta=dict(b['meta'], material=ridge.load_material('canyon'))); a2 = _write(d + '/b', b2, pk); assert a2.name != a.name and json.load(open(a2 / 'manifest.json'))['material'] == ridge.load_material('canyon'), 'a material change kept the bake id'
         def bad(f, why):
             x = json.loads(json.dumps(m)); f(x)
@@ -964,6 +965,30 @@ def test_no_python_noise_or_detail_flag_left():
     for fn in ('erosion/ErosionFilter.cs',):
         c = open(os.path.join(SRC, fn), encoding='utf-8').read(); assert 'Mozilla Public License' in c
     assert 'Mozilla Public License' not in open(os.path.join(SRC, 'erosion/Program.cs'), encoding='utf-8').read()
+
+# ---------------------------------------------------------------------------------------- the class-edge share
+import importlib.util
+def _fixture_module():
+    sp = importlib.util.spec_from_file_location('edge_share_fixture', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'edge_share_fixture.py')); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
+def test_edge_share():
+    """A plateau crest at a known angle: the share of the crest's row is the analytic coverage of the front surface under the crest within 1e-6, every row of the plateau below it is 1 (no class edge), a column wholly front and one wholly back are 1, a crest with nothing behind it in the card (sky above) is 1 (the alpha carries its edge), and a farther hit within OCCLUDE_LOGD is the same surface (1)."""
+    fx = _fixture_module(); c, theta = fx.cards(); e = fx.edge_rows(theta); sh = c['share']; top = c['top']
+    for x in range(fx.NCREST):
+        r = int(math.floor(e[x])); want = (r + 1) - e[x]; assert abs(sh[r - top, x] - want) < 1e-6, (x, r, float(sh[r - top, x]), want)           # the crest row: the front's part of the covered span
+        assert (sh[r + 1 - top:, x] == 1).all(), ('rows of the plateau below the crest are not 1', x)
+    win = slice(int(e.min()) - top, int(e.min()) - top + 12); assert (sh[win, fx.FRONT] == 1).all() and (sh[win, fx.BACK] == 1).all(), 'a column wholly front or wholly back holds a class edge'
+    assert ((sh < 1) & (c['alpha'] > 0)).sum() >= fx.NCREST, 'the fixture has no class edge'
+    c2, th2 = fx.cards(ground=False); al = c2['alpha'][:, :fx.NCREST]; assert (c2['share'][:, :fx.NCREST] == 1).all() and ((al > 0) & (al < 1)).any(), 'a crest against sky got a share, or has no partial alpha for its edge'
+    c3, th3 = fx.cards(gap=0.2); assert (c3['share'][:, :fx.NCREST] == 1).all(), 'a farther hit within OCCLUDE_LOGD was taken for another surface'
+    c4, th4 = fx.cards(gap=0.5); assert (c4['share'][:, :fx.NCREST] < 1).any(), 'a farther hit beyond OCCLUDE_LOGD was taken for the same surface'
+def test_edge_share_wall_row():
+    """A wall row follows the same rule: the card's first sample 0.4 rows under a step to a far surface 2 nats behind; the row holding that sample's angle gets the analytic share, the rows above it are the far surface."""
+    fx = _fixture_module(); d, a, h, nrm, seams, theta = fx.march(); p = 1.0 / ridge.PXDEG_V; a = a.copy(); k = 16; a[:k, 0] = a[0, 0]; a[k:, 0] = a[0, 0] + 3 * p
+    c = ridge.cards(d, a, h, seams, nrm)[0]; th = a[0, 0]; r = int(np.argmin(np.abs(ridge.rowang - th))); lo = ridge.rowang[r] - 0.5 * p; want = float(np.clip((th - lo) / p, 0, 1)); row = r - c['top']
+    assert c['wall'][row + 1, 0] and 0 < want < 1 and abs(c['share'][row, 0] - want) < 1e-6, (want, c['share'][row - 1:row + 2, 0])
+def test_edge_share_fixture():
+    """src/app/features/scene/ridge/edgeShare.fixture.json is a fresh run of tests/edge_share_fixture.py."""
+    fx = _fixture_module(); assert open(fx.OUT, encoding='utf-8', newline='').read().replace('\r\n', '\n') == fx.text(), 'edgeShare.fixture.json is stale (run tests/edge_share_fixture.py)'
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 if __name__ == '__main__':
