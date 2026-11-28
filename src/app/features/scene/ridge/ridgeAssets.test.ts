@@ -33,7 +33,7 @@ export interface WireManifest {
   schema: number;
   bake_id: string;
   place?: { id: string };
-  encoding?: { log_d_min: number; log_d_max: number; h_min_m: number; h_max_m: number; normal: string };
+  encoding?: { log_d_min: number; log_d_max: number; h_min_m: number; h_max_m: number; normal: string; surface: string; occlude_log_d: number };
   material?: unknown;
   view: { ring_w: number; tile_w: number; tiles: number; apron: number; plane_h: number; horizon_row: number };
   camera: { r_max_m: number; r_max_forward_m: number };
@@ -129,7 +129,7 @@ const index = parseIndex(readJson(join(ROOT, 'index.json')));
 const dirs = Object.entries(index.places);
 
 describe('the committed ridge assets', () => {
-  it('ship the five places, every one of them a schema 4 directory', () => {
+  it('ship the five places, every one of them a schema 5 directory', () => {
     expect(Object.keys(index.places).sort()).toEqual(['amadablam', 'fuji', 'grandcanyon', 'matterhorn', 'vienna']);
     expect(dirs.length).toBeGreaterThan(0);
     expect(index.places[index.default]).toBeDefined();
@@ -141,9 +141,11 @@ describe('the committed ridge assets', () => {
       const read = (f: WireFile) => readFileSync(join(ROOT, dir, f.file));
       const all = raw.tiles.flatMap((row) => row.flatMap(files));
 
-      it('is schema 4, parses, carries its place authored material, and its directory ends in its bake id', () => {
-        expect(raw.schema).toBe(4);
+      it('is schema 5, parses, carries its place authored material, and its directory ends in its bake id', () => {
+        expect(raw.schema).toBe(5);
         expect(raw.encoding?.normal).toBe('rt8-up-walls');
+        expect(raw.encoding?.surface).toBe('h16-wall-share16');
+        expect(raw.encoding?.occlude_log_d).toBe(0.35);
         const authored = JSON.parse(readFileSync(join(process.cwd(), 'scripts', 'ridge-bake', 'places.json'), 'utf8')) as {
           materials: Record<string, unknown>;
           presets: { id: string; material?: string }[];

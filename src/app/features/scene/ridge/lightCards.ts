@@ -37,8 +37,6 @@ export const SKY_LUT = { w: 320, h: 64 } as const;
  * The shader reads them as uniforms, so one compiled program serves every look.
  */
 export interface RidgeLook {
-  /** A neighbour farther by more than this many nats of distance draws occluding ink on this pixel. */
-  occludeLogD: number;
   /** A normal turning past this cosine between two non-wall pixels draws crease ink. */
   creaseCos: number;
   /** How much each ink keeps of the radiance it falls on (1 = no ink). */
@@ -87,7 +85,6 @@ export interface RidgeLook {
 
 /** The first art pass's look: Lambert relief, no procedural variation, the sky's own haze, full ink. Kept for comparison in the look sheet. */
 export const PHYSICAL_LOOK: RidgeLook = {
-  occludeLogD: 0.35,
   creaseCos: 0.85,
   inkKeep: { edge: 0.45, occlude: 0.55, crease: 0.8 },
   sunCutoffDeg: -1,
@@ -206,6 +203,37 @@ export function decodeLogD(b8: number, a8: number, e: { logDMin: number; logDMax
   return e.logDMin + ((128 * b8 + a8 - 128) / (2 ** DIST_BITS - 1)) * (e.logDMax - e.logDMin);
 }
 
+/** Surface B as the shader reads it: bit 7 the wall flag, the low 7 bits the class-edge share code (0: the texel holds no class edge, share 1; else 1 + round(15 share)). */
+export function decodeSurfaceB(b8: number): { wall: boolean; share: number } {
+  const code = Math.round(b8);
+  const low = code % 128;
+  return { wall: code >= 128, share: low === 0 ? 1 : (low - 1) / 15 };
+}
+
+/** One tap of the 2x2 the class split reads: coverage, log-distance, and the baked front share of its texel. */
+export interface ClassTap {
+  alpha: number;
+  logD: number;
+  share: number;
+}
+
+/**
+ * The shader's m over a 2x2 of taps (order j * 2 + i, i along x, j along y) at the fractions (fx, fy): the nearest covered tap is the reference, a tap is front when
+ * it is no more than occludeLogD behind it, and m is the bilinear sum of the front taps' shares over the covered weight. The oracle the GLSL is pinned to by text.
+ */
+export function classShare(taps: ClassTap[], fx: number, fy: number, occludeLogD: number): number {
+  const ref = Math.min(...taps.filter((t) => t.alpha > 0).map((t) => t.logD));
+  let mFront = 0;
+  let mAll = 0;
+  taps.forEach((t, k) => {
+    if (t.alpha <= 0) return;
+    const w = (k % 2 === 0 ? 1 - fx : fx) * (k < 2 ? 1 - fy : fy);
+    mAll += w;
+    if (t.logD - ref <= occludeLogD) mFront += w * t.share;
+  });
+  return mAll > 1e-6 ? mFront / mAll : 1;
+}
+
 /** A surface texel's red and green bytes as metres, as the shader reads them: 16 bits, red high, across the encoding's height range. */
 export function decodeHeight(r8: number, g8: number, e: { hMinM: number; hMaxM: number }): number {
   return e.hMinM + ((256 * r8 + g8) / 65535) * (e.hMaxM - e.hMinM);
@@ -236,6 +264,8 @@ export function materialAlbedo(h: number, nUp: number, m: Material, aa: { h: num
 export interface Lighting {
   ringW: number;
   planeH: number;
+  /** The class threshold the bake was cut with (nats): a tap farther than the nearest of its 2x2 by more than this is another surface (encoding.occlude_log_d). A neighbour farther by more draws occluding ink. */
+  occludeLogD: number;
   logDMin: number;
   logDSpan: number;
   hMinM: number;
@@ -303,6 +333,7 @@ export function lightingOf(
   return {
     ringW: manifest.view.ringW,
     planeH: manifest.view.planeH,
+    occludeLogD: manifest.encoding.occludeLogD,
     logDMin: manifest.encoding.logDMin,
     logDSpan: manifest.encoding.logDMax - manifest.encoding.logDMin,
     hMinM: manifest.encoding.hMinM,
@@ -380,7 +411,7 @@ uniform vec3 uScotTint;
 uniform float uCx[${KNOTS}];
 uniform float uCy[${KNOTS}];
 uniform float uCm[${KNOTS}];
-uniform vec2 uInkGeometry; // occludeLogD, creaseCos
+uniform vec2 uInkGeometry; // occludeLogD (the bake's), creaseCos
 uniform vec3 uInkKeep; // edge, occlude, crease
 uniform float uInkScale;
 uniform vec2 uRelief; // weight, mix toward the fixed light
@@ -562,8 +593,8 @@ vec3 material(float h, float nUp, float ah, float an) {
 
 // ---- sampleCard: the value of a card at a sub-texel point u (file texels, texel centres at k + 0.5) ----------------------------------------------------
 // The 4x4 taps around the point are fetched by hand (the geometry file's channels are data: the sampler cannot filter them or mask them).
-// Class split: over the 2x2 footprint the nearest tap is the reference and a tap is front when it is no more than occludeLogD behind it; m is the
-// bilinear share of the front taps. Within a class, cubic B-spline weights over the 4x4 (C2, so a band edge is a smooth curve, and the approximating kernel
+// Class split: over the 2x2 footprint the nearest tap is the reference and a tap is front when it is no more than occludeLogD behind it (the bake's threshold); m is the
+// bilinear sum of the front taps' baked front shares (surface B: the part of the texel the front surface holds, 1 where the texel holds no class edge; a back tap adds 0), so its 0.5 contour is a sub-texel line. Within a class, cubic B-spline weights over the 4x4 (C2, so a band edge is a smooth curve, and the approximating kernel
 // averages out the 8-bit quantisation of the normal); taps of the other class and alpha-0 taps weigh nothing, the rest are renormalised by their sum. The wall
 // is the bilinear share of wall taps (a wall texel's normal is the face up, so the normal filter needs no wall mask). The height is filtered like the distance.
 struct Cls { vec3 n; float logD; float h; bool wall; bool has; };
@@ -573,6 +604,7 @@ float gH[16];
 vec3 gN[16];
 float gD[16];
 float gWall[16];
+float gShare[16];
 vec2 gF;
 vec4 gWx;
 vec4 gWy;
@@ -595,7 +627,9 @@ void fetchTaps(ivec2 b) {
       vec2 rt = g.rg * 2.0 - 1.0;
       gA[k] = c.a;
       gH[k] = uHeight.x + (round(c.r * 255.0) * 256.0 + round(c.g * 255.0)) / 65535.0 * uHeight.y;
-      gWall[k] = c.b > 0.5 ? 1.0 : 0.0;
+      int code = int(round(c.b * 255.0));
+      gWall[k] = code >= 128 ? 1.0 : 0.0;
+      gShare[k] = (code & 127) == 0 ? 1.0 : float((code & 127) - 1) / 15.0;
       gN[k] = vec3(rt, sqrt(max(0.0, 1.0 - dot(rt, rt))));
       gD[k] = uLogD.x + (128.0 * round(g.b * 255.0) + round(g.a * 255.0) - 128.0) / DIST_MAX * uLogD.y;
     }
@@ -710,7 +744,7 @@ void main() {
       if (gA[k] <= 0.0) continue;
       float w = bil(i, j);
       mAll += w;
-      if (frontTap(k)) mFront += w;
+      if (frontTap(k)) mFront += w * gShare[k];
     }
   }
   float m = mAll > 1e-6 ? mFront / mAll : 1.0;
@@ -946,7 +980,7 @@ export function createLighter(
     gl.uniform1fv(u('uCx'), lit.curve.x);
     gl.uniform1fv(u('uCy'), lit.curve.y);
     gl.uniform1fv(u('uCm'), lit.curve.m);
-    gl.uniform2f(u('uInkGeometry'), look.occludeLogD, look.creaseCos);
+    gl.uniform2f(u('uInkGeometry'), lit.occludeLogD, look.creaseCos);
     gl.uniform3f(u('uInkKeep'), look.inkKeep.edge, look.inkKeep.occlude, look.inkKeep.crease);
     gl.uniform1f(u('uInkScale'), look.inkScale);
     gl.uniform2f(u('uRelief'), look.reliefWeight, look.reliefLight.mix);

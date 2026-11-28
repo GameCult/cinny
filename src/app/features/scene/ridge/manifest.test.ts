@@ -3,7 +3,7 @@ import { forgetManifests, loadManifest, MATERIAL_RAMPS_MAX, parseManifest } from
 import { wireIndex, wireManifest } from './manifest.fixture';
 
 describe('parseManifest', () => {
-  it('reads a schema 4 manifest into the View the sky and cards share, the offset bound, and the cards by tile', () => {
+  it('reads a schema 5 manifest into the View the sky and cards share, the offset bound, and the cards by tile', () => {
     const m = parseManifest(wireManifest(), '/public/ridge/v/');
     expect(m.dir).toBe('/public/ridge/v/');
     expect(m.view).toMatchObject({
@@ -24,7 +24,7 @@ describe('parseManifest', () => {
       altitudeKm: 0.183,
       tz: 'Europe/Vienna',
     });
-    expect(m.encoding).toEqual({ logDMin: 4.6, logDMax: 11.5, hMinM: 100, hMaxM: 2100 });
+    expect(m.encoding).toEqual({ logDMin: 4.6, logDMax: 11.5, hMinM: 100, hMaxM: 2100, occludeLogD: 0.35 });
     expect(m.material).toEqual({
       base: [0.36, 0.44, 0.26],
       ramps: [{ fromM: 150, toM: 900, colour: [0.22, 0.31, 0.2] }],
@@ -55,8 +55,9 @@ describe('parseManifest', () => {
     m.tiles.forEach((row) => expect(row).toHaveLength(k));
   });
 
-  it('refuses schema 3 naming the stale deploy, and any other schema', () => {
+  it('refuses schema 4 and 3 naming the stale deploy and the rebake, and any other schema', () => {
     const w = wireManifest() as any;
+    expect(() => parseManifest({ ...w, schema: 4 }, '/')).toThrow(/stale ridge bake.*rebake/);
     expect(() => parseManifest({ ...w, schema: 3 }, '/')).toThrow(/stale ridge bake/);
     expect(() => parseManifest({ ...w, schema: 2 }, '/')).toThrow(/stale ridge bake/);
     expect(() => parseManifest({ ...w, schema: 1 }, '/')).toThrow(/schema/);
@@ -82,6 +83,11 @@ describe('parseManifest', () => {
     expect(() => parseManifest(at({ steep: undefined }), '/')).toThrow(/material.steep/);
     expect(() => parseManifest({ ...w, encoding: { ...w.encoding, h_max_m: w.encoding.h_min_m } }, '/')).toThrow(/encoding/);
     expect(() => parseManifest({ ...w, encoding: { ...w.encoding, normal: 'rt8' } }, '/')).toThrow(/normal/);
+    expect(() => parseManifest({ ...w, encoding: { ...w.encoding, surface: 'h16-wall' } }, '/')).toThrow(/encoding.surface/);
+    expect(() => parseManifest({ ...w, encoding: { ...w.encoding, occlude_log_d: 0 } }, '/')).toThrow(/occlude_log_d/);
+    const bare = { ...w.encoding };
+    delete bare.occlude_log_d;
+    expect(() => parseManifest({ ...w, encoding: bare }, '/')).toThrow(/occlude_log_d/);
   });
 
   it('refuses no cards, seven cards, a ring that is not tiles x tile_w, a tile row of the wrong length, a card in no tile, a band past the plane', () => {

@@ -5,6 +5,8 @@ import {
   decodeHeight,
   decodeLogD,
   decodeNormal,
+  decodeSurfaceB,
+  classShare,
   DEFAULT_LOOK,
   DIST_BITS,
   PHYSICAL_LOOK,
@@ -178,7 +180,7 @@ describe('materialAlbedo', () => {
     expect(FRAGMENT).not.toContain('WALL_' + 'RT2');
     expect(FRAGMENT).not.toContain('uColour');
     expect(FRAGMENT).not.toContain('g.b * uLogD.y');
-    expect(FRAGMENT).toContain('gWall[k] = c.b > 0.5 ? 1.0 : 0.0;');
+    expect(FRAGMENT).toContain('gWall[k] = code >= 128 ? 1.0 : 0.0;');
   });
 });
 
@@ -295,7 +297,7 @@ describe('the display of the shader', () => {
 
 describe('the look reaches the shader', () => {
   // A recording WebGL2: every uniform call is kept by the name of its location, nothing is drawn.
-  const run = (look?: Partial<RidgeLook>, tile = 0, scale = 1) => {
+  const run = (look?: Partial<RidgeLook>, tile = 0, scale = 1, occludeLogD?: number) => {
     const uniforms: Record<string, number[]> = {};
     const crops: number[][] = [];
     const gl = new Proxy(
@@ -332,7 +334,7 @@ describe('the look reaches the shader', () => {
       fit: { display: { exposure: 1, curve: FLAT_CURVE } },
       view: manifest.view,
     } as unknown as PhysicalSky;
-    const one = { ...manifest, cards: manifest.cards.slice(0, 1) };
+    const one = { ...manifest, encoding: { ...manifest.encoding, ...(occludeLogD && { occludeLogD }) }, cards: manifest.cards.slice(0, 1) };
     let canvas: { width: number; height: number } | undefined;
     let lighterOut: ReturnType<typeof createLighter> | undefined;
     try {
@@ -400,6 +402,12 @@ describe('the look reaches the shader', () => {
     const u = run();
     expect(u.uInkKeep).toEqual([0.45, 0.55, 0.8]);
     expect(u.uInkGeometry).toEqual([0.35, 0.85]);
+  });
+
+  it('takes the class threshold from the manifest, not from the look', () => {
+    expect(run(undefined, 0, 1, 0.5).uInkGeometry).toEqual([0.5, 0.85]);
+    expect('occludeLogD' in DEFAULT_LOOK).toBe(false);
+    expect('occludeLogD' in PHYSICAL_LOOK).toBe(false);
   });
 
   it('carries an ink override to the uniforms: edge keep 1 removes edge ink', () => {
@@ -582,6 +590,81 @@ describe('the card sampled per output pixel', () => {
     expect(FRAGMENT).not.toContain('for (int k = 0; k < 4; k++)');
     expect(FRAGMENT).not.toContain('ivec2 dirs');
     expect(FRAGMENT).not.toContain('Geo geoAt');
+  });
+});
+
+describe('the class share from the bake', () => {
+  // The oracle written by scripts/ridge-bake/tests/edge_share_fixture.py from the real baker: crest columns 0..23 (the crest climbs 0.3 rows a column), column 24 wholly front, column 25 wholly back.
+  const fx = JSON.parse(readFileSync(join(process.cwd(), 'src', 'app', 'features', 'scene', 'ridge', 'edgeShare.fixture.json'), 'utf8')) as {
+    encoding: { log_d_min: number; log_d_max: number; occlude_log_d: number };
+    columns: number;
+    crest_columns: number;
+    front_column: number;
+    back_column: number;
+    rows: number;
+    surface_b: number[][];
+    surface_a: number[][];
+    geometry_b: number[][];
+    geometry_a: number[][];
+    edge_row: number[];
+  };
+  const enc = { logDMin: fx.encoding.log_d_min, logDMax: fx.encoding.log_d_max };
+  const tap = (c: number, r: number, binary: boolean): { alpha: number; logD: number; share: number } => {
+    const rr = Math.min(Math.max(r, 0), fx.rows - 1);
+    return {
+      alpha: fx.surface_a[rr][c] / 255,
+      logD: decodeLogD(fx.geometry_b[rr][c], fx.geometry_a[rr][c], enc),
+      share: binary ? 1 : decodeSurfaceB(fx.surface_b[rr][c]).share,
+    };
+  };
+  /** The shader's m at the file point (x, y), texel centres at k + 0.5. */
+  const m = (x: number, y: number, binary = false): number => {
+    const qx = x - 0.5;
+    const qy = y - 0.5;
+    const i = Math.floor(qx);
+    const j = Math.floor(qy);
+    const taps = [tap(i, j, binary), tap(i + 1, j, binary), tap(i, j + 1, binary), tap(i + 1, j + 1, binary)];
+    return classShare(taps, qx - i, qy - j, fx.encoding.occlude_log_d);
+  };
+  /** The row coordinate where m crosses 0.5 going up the column centre from well inside the front (front is below the crest, larger y). */
+  const contour = (c: number, binary: boolean): number => {
+    for (let y = Math.floor(fx.edge_row[c]) + 3; y > 1; y -= 0.001) {
+      if (m(c + 0.5, y, binary) < 0.5) return y;
+    }
+    return NaN;
+  };
+
+  it('decodes surface B: bit 7 the wall, the low 7 bits the share (0 no edge, else 1 + round(15 share))', () => {
+    expect(decodeSurfaceB(0)).toEqual({ wall: false, share: 1 });
+    expect(decodeSurfaceB(128)).toEqual({ wall: true, share: 1 });
+    expect(decodeSurfaceB(1)).toEqual({ wall: false, share: 0 });
+    expect(decodeSurfaceB(16)).toEqual({ wall: false, share: 1 });
+    expect(decodeSurfaceB(129)).toEqual({ wall: true, share: 0 });
+    expect(decodeSurfaceB(128 + 9)).toEqual({ wall: true, share: 8 / 15 });
+  });
+
+  it('puts the 0.5 contour of m within 0.12 texel of the true edge row in every crest column; with every share read as 1 (the binary m) a column is at least 0.35 texel off', () => {
+    const errs = Array.from({ length: fx.crest_columns }, (_, c) => Math.abs(contour(c, false) - fx.edge_row[c]));
+    const binary = Array.from({ length: fx.crest_columns }, (_, c) => Math.abs(contour(c, true) - fx.edge_row[c]));
+    expect(Math.max(...errs), `per column: ${errs.map((e) => e.toFixed(2)).join(' ')}`).toBeLessThan(0.12);
+    expect(Math.max(...binary)).toBeGreaterThanOrEqual(0.35);
+  });
+
+  it('reads a column wholly front as 1, and cuts between it and a column wholly back by the horizontal weight', () => {
+    [6, 7.5, 9, 11].forEach((y) => {
+      expect(m(fx.front_column + 0.5, y)).toBe(1);
+      expect(m(fx.front_column + 1, y)).toBeCloseTo(0.5, 6);
+      expect(m(fx.front_column + 1.25, y)).toBeCloseTo(0.25, 6);
+    });
+  });
+
+  it('decodes in the shader as the pinned oracle does: B is the wall bit and the share code, a front tap adds its share, a back tap nothing', () => {
+    expect(FRAGMENT).toContain('int code = int(round(c.b * 255.0));');
+    expect(FRAGMENT).toContain('gWall[k] = code >= 128 ? 1.0 : 0.0;');
+    expect(FRAGMENT).toContain('gShare[k] = (code & 127) == 0 ? 1.0 : float((code & 127) - 1) / 15.0;');
+    expect(FRAGMENT).toContain('if (frontTap(k)) mFront += w * gShare[k];');
+    expect(FRAGMENT).not.toContain('gWall[k] = c.b > 0.5');
+    expect(FRAGMENT).toContain('float m = mAll > 1e-6 ? mFront / mAll : 1.0;');
   });
 });
 

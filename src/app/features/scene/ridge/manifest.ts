@@ -11,7 +11,7 @@ export const MAX_CARDS = 6;
 /** The most ramps a material may carry: the size of the shader's uniform arrays (`lightCards.ts`). */
 export const MATERIAL_RAMPS_MAX = 12;
 
-/** The keys a schema 4 manifest may hold at its top level; the baker writes no other (a refused key is a bake this build was not made for). */
+/** The keys a schema 5 manifest may hold at its top level; the baker writes no other (a refused key is a bake this build was not made for). */
 const MANIFEST_KEYS = [
   'schema', 'baker_version', 'bake_id', 'place', 'view', 'curvature', 'encoding', 'material', 'erosion', 'camera', 'cards', 'tiles', 'bytes', 'attribution',
 ];
@@ -58,9 +58,10 @@ export interface RidgeManifest {
   view: View;
   /**
    * How the files map to metres. Geometry: R, G the normal (walls face up), B and A the log-distance, `logD = logDMin + v / (2^DIST_BITS - 1) x (logDMax - logDMin)`
-   * (`decodeLogD`). Surface: R, G the height, `h = hMinM + q / 65535 x (hMaxM - hMinM)` (`decodeHeight`).
+   * (`decodeLogD`). Surface: R, G the height, `h = hMinM + q / 65535 x (hMaxM - hMinM)` (`decodeHeight`), B the wall bit plus the class-edge share (`decodeSurfaceB`).
+   * `occludeLogD`: the baker's class threshold (nats): a hit farther than a texel's own by more than this is another surface, the one the baked shares were cut with.
    */
-  encoding: { logDMin: number; logDMax: number; hMinM: number; hMaxM: number };
+  encoding: { logDMin: number; logDMax: number; hMinM: number; hMaxM: number; occludeLogD: number };
   material: Material;
   /**
    * The largest camera offset from the bake centre the cards' linear slide fits, metres (ruling ridge-offset-range-fit): `rMaxM` over every angle of the camera
@@ -124,10 +125,10 @@ export function parseIndex(raw: unknown): RidgeIndex {
 /** `dir` is the URL of the directory the manifest was read from; the tile files are read relative to it. */
 export function parseManifest(raw: unknown, dir: string): RidgeManifest {
   const r = rec(raw, 'manifest');
-  if (r.schema !== 4) {
+  if (r.schema !== 5) {
     fail(
       'schema',
-      `must be 4: this build reads surface-and-material bakes only, so the deploy holds a stale ridge bake (rebake the place, or redeploy a matching build)`
+      `must be 5: this build reads bakes whose surface carries the class-edge share only, so the deploy holds a stale ridge bake (rebake the place, or redeploy a matching build)`
     );
   }
   Object.keys(r).forEach((key) => !MANIFEST_KEYS.includes(key) && fail(`manifest.${key}`, 'a key this build does not read'));
@@ -183,6 +184,9 @@ export function parseManifest(raw: unknown, dir: string): RidgeManifest {
   }
   const e = rec(r.encoding, 'encoding');
   if (e.normal !== 'rt8-up-walls') fail('encoding.normal', "must be 'rt8-up-walls'");
+  if (e.surface !== 'h16-wall-share16') fail('encoding.surface', "must be 'h16-wall-share16'");
+  const occludeLogD = num(e.occlude_log_d, 'encoding.occlude_log_d');
+  if (!(occludeLogD > 0)) fail('encoding.occlude_log_d', 'must be above 0');
   const logDMin = num(e.log_d_min, 'encoding.log_d_min');
   const logDMax = num(e.log_d_max, 'encoding.log_d_max');
   if (!(logDMax > logDMin)) fail('encoding', 'log_d_max not above log_d_min');
@@ -243,7 +247,7 @@ export function parseManifest(raw: unknown, dir: string): RidgeManifest {
       pxPerDegV: num(v.px_per_deg_v, 'view.px_per_deg_v'),
       horizonRow,
     },
-    encoding: { logDMin, logDMax, hMinM, hMaxM },
+    encoding: { logDMin, logDMax, hMinM, hMaxM, occludeLogD },
     material,
     camera: { rMaxM, rMaxForwardM },
     cards,
