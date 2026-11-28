@@ -481,20 +481,20 @@ def test_bake_place_manifest_fields_on_vienna():
 
 # ---------------------------------------------------------------------------------------- the written files are the cards
 def _dist(g, enc):
-    """The log-distance of a decoded geometry file (RGBA uint8): v = 128 B + A - 128 over 32767 between log_d_min and log_d_max."""
-    return enc['log_d_min'] + (128 * g[..., 2].astype(np.int64) + g[..., 3].astype(np.int64) - 128) / 32767.0 * (enc['log_d_max'] - enc['log_d_min'])
+    """The log-distance of a decoded geometry file (RGBA uint8): v = 128 B + A - 128 over 2^DIST_BITS - 1 between log_d_min and log_d_max."""
+    return enc['log_d_min'] + (128 * g[..., 2].astype(np.int64) + g[..., 3].astype(np.int64) - 128) / (2 ** export.DIST_BITS - 1.0) * (enc['log_d_max'] - enc['log_d_min'])
 def test_distance_round_trip():
-    """decode(encode_geometry) on the real card-0 tile of Vienna with the most near ground: |logd - decoded| <= span / 32767 / 2 on every live pixel, A >= 128 everywhere, the near pixels decode as their own distances (many distinct, none past the clip), not as the 500 m clip; a column of chosen distances (1 m, 3.9 m, 40 m, 499.9 m, 500 m, 0.9 of the far end) decodes within 0.05% of the distance, the ends clamp into the range, and a 15-bit step is under 0.04% of a distance."""
+    """decode(encode_geometry) on the real card-0 tile of Vienna with the most near ground: |logd - decoded| <= span / (2^DIST_BITS - 1) / 2 on every live pixel, A >= 128 everywhere, the near pixels decode as their own distances (many distinct, none past the clip), not as the 500 m clip; a column of chosen distances (1 m, 3.9 m, 40 m, 499.9 m, 500 m, 0.9 of the far end) decodes within half a step (0.3%) of the distance, the ends clamp into the range, and a step is under 0.6% of a distance (about 0.008 octave of micro-relief)."""
     b = _vienna_bake(); enc = b['meta']['encoding']; span = enc['log_d_max'] - enc['log_d_min']; c = max((tile[0] for tile in b['cards']), key=lambda x: int((x['near'] & (x['alpha'] > 0)).sum())); live = c['alpha'] > 0; nr = c['near'] & live
     g = export.decode(export.encode_geometry(c['n_r'], c['n_t'], c['logd'], enc, c['wall'])); assert g.shape[-1] == 4 and (g[..., 3] >= 128).all(), 'a pixel is transparent or the alpha channel is missing'
-    err = np.abs(_dist(g, enc) - c['logd']); assert err[live].max() <= span / 32767 * 0.5 + 2e-6, float(err[live].max()); dn = np.exp(_dist(g, enc))[nr]; assert nr.sum() > 100 and dn.max() <= ridge.NEAR_CLIP_M * 1.001 and dn.min() < 0.95 * ridge.NEAR_CLIP_M and np.unique(np.round(dn, 1)).size > 50, 'the near pixels decode as one clip distance instead of their own'
+    err = np.abs(_dist(g, enc) - c['logd']); assert err[live].max() <= span / (2 ** export.DIST_BITS - 1) * 0.5 + 2e-6, float(err[live].max()); dn = np.exp(_dist(g, enc))[nr]; assert nr.sum() > 100 and dn.max() <= ridge.NEAR_CLIP_M * (1 + span / (2 ** export.DIST_BITS - 1)) and dn.min() < 0.95 * ridge.NEAR_CLIP_M and np.unique(np.round(dn, 1)).size > 10, 'the near pixels decode as one clip distance instead of their own'
     ds = np.array([1.0, 3.9, 40.0, 499.9, 500.0, 0.9 * math.exp(enc['log_d_max'])]); ld = np.log(ds)[:, None] * np.ones((1, 4)); got = np.exp(_dist(export.decode(export.encode_geometry(np.zeros_like(ld), np.zeros_like(ld), ld, enc)), enc)[:, 0])
-    assert (np.abs(got / ds - 1) < 5e-4).all() and span / 32767 < 4e-4, (got, ds); assert enc['log_d_min'] == 0.0
+    assert (np.abs(got / ds - 1) < 3e-3).all() and span / (2 ** export.DIST_BITS - 1) < 6e-3, (got, ds); assert enc['log_d_min'] == 0.0
     lo = export.decode(export.encode_geometry(np.zeros((1, 1)), np.zeros((1, 1)), np.array([[-3.0]]), enc)); hi = export.decode(export.encode_geometry(np.zeros((1, 1)), np.zeros((1, 1)), np.array([[99.0]]), enc))
-    assert (128 * int(lo[0, 0, 2]) + int(lo[0, 0, 3]) - 128, 128 * int(hi[0, 0, 2]) + int(hi[0, 0, 3]) - 128) == (0, 32767), 'the ends do not clamp into the 15-bit range'
+    assert (128 * int(lo[0, 0, 2]) + int(lo[0, 0, 3]) - 128, 128 * int(hi[0, 0, 2]) + int(hi[0, 0, 3]) - 128) == (0, 2 ** export.DIST_BITS - 1), 'the ends do not clamp into the DIST_BITS-bit range'
 def test_written_cards_decode_to_the_cards_in_memory():
     """Vienna's cards in three tiles (north, the rest azimuth's, the wrap), written and decoded again: alpha exactly, the height within one step of the 16-bit range, the wall flag on exactly the wall pixels, the normal channels in their order (R along the ray, G across it, a wall face up), and the log-distance over the encoding
-    range, within quantisation (15 bits)."""
+    range, within quantisation (DIST_BITS bits)."""
     b = _vienna_bake(); d = tempfile.mkdtemp()
     try:
         dest = _write(d, b, export.pack(b)); m = json.load(open(dest / 'manifest.json')); enc = m['encoding']; span = enc['log_d_max'] - enc['log_d_min']; hs = enc['h_max_m'] - enc['h_min_m']; partial_seen = near_seen = wall_seen = 0; heights = []
@@ -505,7 +505,7 @@ def test_written_cards_decode_to_the_cards_in_memory():
                 assert ((sf[..., 2] == 255) == (wall & live)).all() and (sf[..., 2][~wall] == 0).all(), 'the wall flag is not B = 255 on exactly the wall pixels'; assert (sf[..., :3][~live] == 0).all(), 'a zero alpha carries data'
                 assert (geo[..., 3] >= 128).all(); q = 1.0 / 255 + 1e-6; assert (geo[..., 0][wall] == 128).all() and (geo[..., 1][wall] == 128).all(), 'a wall is not written face up'
                 assert np.abs(geo[..., 0] / 255.0 * 2 - 1 - c['n_r'])[solid].max() < 2 * q and np.abs(geo[..., 1] / 255.0 * 2 - 1 - c['n_t'])[solid].max() < 2 * q, 'a normal channel is off or swapped'
-                assert np.abs(_dist(geo, enc) - c['logd'])[live].max() < span / 32767 * 0.5 + 2e-6, 'the log-distance is off or not over the encoding range'
+                assert np.abs(_dist(geo, enc) - c['logd'])[live].max() < span / (2 ** export.DIST_BITS - 1) * 0.5 + 2e-6, 'the log-distance is off or not over the encoding range'
                 assert np.abs(c['n_r'][solid]).mean() > 0.05 and np.abs(c['n_t'][solid]).mean() > 0.01 and np.abs(c['n_r'][solid].mean() - c['n_t'][solid].mean()) > 0.0, 'the fixture does not tell the channels apart'
                 heights.append(hh[solid]); assert enc['log_d_min'] == 0.0, 'a near pixel does not decode to its own distance over the range from 1 m'
         assert partial_seen > 0, 'the fixture has no partial alpha'; assert near_seen > 1000, 'the fixture has no near ground'; assert wall_seen > 0, 'the fixture has no wall'; assert np.concatenate(heights).std() > 5.0, 'the heights are flat'
