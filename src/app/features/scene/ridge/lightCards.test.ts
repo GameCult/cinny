@@ -173,7 +173,7 @@ describe('materialAlbedo', () => {
   });
 
   it('the shader keeps no wall code and no 8-bit distance: walls are surface.B, the distance is B and A', () => {
-    expect(FRAGMENT).not.toContain('WALL_RT2');
+    expect(FRAGMENT).not.toContain('WALL_' + 'RT2');
     expect(FRAGMENT).not.toContain('uColour');
     expect(FRAGMENT).not.toContain('g.b * uLogD.y');
     expect(FRAGMENT).toContain('gWall[k] = c.b > 0.5 ? 1.0 : 0.0;');
