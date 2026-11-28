@@ -1,8 +1,7 @@
 """Ridge backdrop export: bake a place with ridge.py and write its K+1 G-buffer cards as 32 azimuth tiles each (surface + geometry WebP per card per tile), a manifest v4 and the index.
 
   python3 -I scripts/ridge-bake/export.py <place-id> --tiles DIR --out public/ridge/ [--work DIR] [--sheet contact.png] [--switch-index]
-  python3 -I scripts/ridge-bake/export.py <place-id> --tiles DIR --vs-raw --sheet DIR [--work DIR] [--old public/ridge]       (the operator sheets: old bake | the preset's relief | candidate B)
-  python3 -I scripts/ridge-bake/export.py <place-id> --tiles DIR --vs-erosion --sheet DIR [--work DIR]                        (the erosion sheets: the Sculptor medium surface, and the raw survey where the preset asks, each without and with erosion at a spread of strengths)
+  python3 -I scripts/ridge-bake/export.py <place-id> --tiles DIR --vs-erosion --sheet DIR [--work DIR]                        (the erosion sheets: the survey without and with erosion at a spread of strengths)
   python3 -I scripts/ridge-bake/export.py --write-schema          (rewrites ridge-bake.schema.json from SCHEMA below)
 
 The runtime reads manifest.json (SCHEMA is its contract) and nothing else about the bake.  The ring is the whole 360 degrees (ruling ridge-camera-full-ring), absolute compass, column 0 = north, cut into TILES tiles of TILE_W columns plus an APRON of real neighbour
@@ -52,7 +51,6 @@ _file = _obj(file=_str, bytes=_int)
 _rgb = {'type': 'array', 'minItems': 3, 'maxItems': 3, 'items': _num}
 _material = dict(_obj(base=_rgb, ramps={'type': 'array', 'items': _obj(from_m=_num, to_m=_num, colour=_rgb)}, steep=_objnull(colour=_rgb), snow=_objnull(from_m=_num, to_m=_num, colour=_rgb)), description="The place's authored ground material (places.json materials, ridge.check_material), copied here: the client shades the surface's height with it.")
 _erosion = _objnull(amplitude_m=_num, cell_m=_num, octaves=_int, gully_weight=_num, detail=_num, fade_low_m=_num, fade_high_m=_num)
-_relief = _objnull(detail=_num, ridge_removal=_num, ridge_gain=_num, ridge_sharpness=_num, valley_removal=_num, valley_gain=_num, valley_limit=_num, slope_threshold_deg=_num, max_shift_m=_numnull)
 SCHEMA = {'$schema': 'https://json-schema.org/draft/2020-12/schema', 'title': 'ridge-bake manifest v4 and index v1', '$defs': {
     'manifest': _obj(schema={'const': 4}, baker_version=_int, bake_id=_str,
         place=_obj(id=_str, name=_str, lat=_num, lon=_num, altitude_km=_num, eye_m=_num, tz=_tz),
@@ -60,7 +58,6 @@ SCHEMA = {'$schema': 'https://json-schema.org/draft/2020-12/schema', 'title': 'r
         curvature=_obj(r_earth_m=_num, k_ref=_num),
         encoding=_obj(log_d_min=_num, log_d_max=_num, h_min_m=_num, h_max_m=_num, normal={'const': 'rt8-up-walls'}),
         material=_material,
-        relief=dict(_relief, description="The generalisation knobs the terrain was baked with (places.json relief, canonical), null for the survey as it is.  Provenance only: the runtime never reads it."),
         erosion=dict(_erosion, description="The erosion detail knobs the surface was baked with (places.json erosion, canonical), null for none.  Provenance only: the runtime never reads it."),
         camera=dict(_obj(r_max_m=_num, r_max_forward_m=_num), description="r_max_m (every camera angle on its circle) and r_max_forward_m (the camera on its heading) are the offsets up to which the linear slide holds (the fit error at most FIT_PX_MAX card px) for the NEAREST solid terrain (at or beyond the near clip, ridge.NEAR_CLIP_M, 500 m) that each card draws in each tile, not for the tile's median distance_m; a tile whose card 0 draws only near ground (under the clip) is slid at the clip distance (its distance_m) and binds at 500 m. The ground under the clip is drawn by card 0 from the near march and is otherwise not measured."),
         cards={'type': 'array', 'minItems': 1, 'maxItems': MAX_CARDS, 'items': _obj(near_m=_numnull, far_m=_numnull),
@@ -192,7 +189,7 @@ def solve_r_max(dist, bands, px_per_deg, phis=None):
 
 BAKE_ID_BLANK = '0' * 12
 def bake_id(manifest_text, files):
-    """First 12 hex of sha256 over the whole bake: the manifest.json text as written with its bake_id value BAKE_ID_BLANK (the id cannot hash itself; the text holds the material and the relief knobs, so a change to either is a new directory), then the tile files, tile-major then card, surface then geometry (a null card tile writes none).
+    """First 12 hex of sha256 over the whole bake: the manifest.json text as written with its bake_id value BAKE_ID_BLANK (the id cannot hash itself; the text holds the material, so a change to it is a new directory), then the tile files, tile-major then card, surface then geometry (a null card tile writes none).
     files: [(surface bytes, geometry bytes)] in that order."""
     h = hashlib.sha256(); h.update(manifest_text.encode('utf-8'))
     for surface, geometry in files: h.update(surface); h.update(geometry)
@@ -201,7 +198,7 @@ def bake_id(manifest_text, files):
 def write_bake(out, place, view, meta, packed, opaque, default=None, switch_index=False):
     """Write out/<place>-<bake_id>/ (tile WebPs + manifest.json; the id addresses both).  out/index.json and the place's previous directory are left alone unless switch_index: then the index names the new directory and the previous one is deleted.  packed: dict(cards [dict(near_m, far_m)], tiles [TILES][cards] of dict(top, surface bytes, geometry bytes, distance_m) or None,
     camera dict(r_max_m, r_max_forward_m), encoding dict(log_d_min, log_d_max, h_min_m, h_max_m)); opaque: TILES arrays (plane_h, TILE_W + 2 APRON), each the opaque view's coverage over a tile's columns.  Refuses before writing a bake whose files decode to the wrong size, leave the frame, break a budget (the resident gate at r_max_m and at r_max_forward_m) or composite
-    away from the opaque view in any tile.  meta: dict(curvature, material, relief, erosion).  Returns the directory."""
+    away from the opaque view in any tile.  meta: dict(curvature, material, erosion).  Returns the directory."""
     cards, tiles, camera = packed['cards'], packed['tiles'], packed['camera']; k = len(cards); h = view['plane_h']; w = TILE_W + 2 * APRON
     if len(tiles) != TILES or len(opaque) != TILES or any(len(row) != k for row in tiles): raise Refusal(f'the bake needs {TILES} tiles of {k} cards each')
     for i in range(k):
@@ -225,7 +222,7 @@ def write_bake(out, place, view, meta, packed, opaque, default=None, switch_inde
         try: check_cover([(e['top'], pair[0][..., 3] / 255.0) for e, pair in zip(row, drow) if e], opaque[t])
         except Refusal as ex: raise Refusal(f'tile {t}: {ex}')
     out = Path(out)
-    manifest = dict(schema=4, baker_version=BAKER_VERSION, bake_id=BAKE_ID_BLANK, place=place, view=dict(view, ring_w=RING_W, tile_w=TILE_W, tiles=TILES, apron=APRON), curvature=meta['curvature'], encoding=dict(packed['encoding'], normal='rt8-up-walls'), material=meta['material'], relief=meta['relief'], erosion=meta['erosion'], camera=dict(r_max_m=camera['r_max_m'], r_max_forward_m=camera['r_max_forward_m']),
+    manifest = dict(schema=4, baker_version=BAKER_VERSION, bake_id=BAKE_ID_BLANK, place=place, view=dict(view, ring_w=RING_W, tile_w=TILE_W, tiles=TILES, apron=APRON), curvature=meta['curvature'], encoding=dict(packed['encoding'], normal='rt8-up-walls'), material=meta['material'], erosion=meta['erosion'], camera=dict(r_max_m=camera['r_max_m'], r_max_forward_m=camera['r_max_forward_m']),
                     cards=[dict(near_m=c['near_m'], far_m=c['far_m']) for c in cards],
                     tiles=[[None if e is None else dict(top=e['top'], h=pair[0].shape[0], distance_m=e['distance_m'], surface=dict(file=tile_file(i, t, 'surface'), bytes=len(e['surface'])), geometry=dict(file=tile_file(i, t, 'geometry'), bytes=len(e['geometry'])))
                              for i, (e, pair) in enumerate(zip(row, drow))] for t, (row, drow) in enumerate(zip(tiles, dec))], bytes=sum(tile_bytes), attribution=ATTRIBUTION)
@@ -246,8 +243,6 @@ def write_bake(out, place, view, meta, packed, opaque, default=None, switch_inde
     return dest
 
 # ------------------------------------------------------------------------------------ the bake
-CAND_B = dict(ridge_removal=5, valley_removal=10, valley_gain=0.6, valley_limit=0.5, slope_threshold_deg=15)   # the published tool's 'medium' scale (slider 50) over a place's own knobs: the contact sheet's candidate B
-
 def cut_ring(d, a, h, splits_km, near):
     """The ring cut of a prefiltered march (set_view done) and its near march (ridge.near_march): coverage, the periodic seams and the opaque view on the far march (d, a), the join of the near ground and the normals on all RING_W columns (ridge.join_near), then ridge.cards per tile on its TILE_W + 2 APRON columns of the joined march.  Returns dict(cards [TILES][cards] (ridge.cards arrays),
     splits_km, seams (K, ring) in m, cov (bins, ring), opaque [TILES] (rows, TILE_W + 2 APRON) coverage, edges)."""
@@ -255,11 +250,6 @@ def cut_ring(d, a, h, splits_km, near):
     cov = ridge.coverage(d, a); sm = ridge.seams(cov, [k * 1000.0 for k in splits_km], d); op = ridge.opaque(a); D, A, Hc, nrm = ridge.join_near(d, a, h, near); cols = lambda x, t: ridge.ring_cols(x, t * TILE_W - APRON, TILE_W + 2 * APRON); tiles = []
     for t in range(TILES): tiles.append(ridge.cards(D, cols(A, t), cols(Hc, t), cols(sm, t), tuple(cols(x, t) for x in nrm))); print(f'tile {t + 1}/{TILES}', file=sys.stderr, flush=True)
     return dict(cards=tiles, splits_km=list(splits_km), seams=sm, cov=cov, opaque=[cols(op, t) for t in range(TILES)], edges=ridge.log_edges(d))
-
-def skyline(p):
-    """(angle of the skyline in degrees per ring column, the prefiltered ray heights (K, ring)) of a preset's far march: configure, stage 0, prefilter, nothing else.  The contact sheet runs it on a preset without relief, the identity case of the same path, to measure what the generalisation moves."""
-    import ridge
-    p = ridge.configure(dict(p)); d, _, Hh, _ = ridge.stage0(); a, h = ridge.prefilter(d, Hh, p.get('prefilter_m', 0)); return a.max(0), h
 
 def bake_place(p):
     """The preset (ridge.load_preset's dict, or its id): configure (the terrain surface M' and the eye on it), stage 0, prefilter, set_view on the whole ring, the near march and its eye check, cut_ring: dict(place, view, meta, v, material, ground (survey, generalised), near5_deg (the highest near-ground angle above the eye within 5 m, degrees), sky (the skyline angle per column, the ray sample that makes it, the prefiltered ray heights), and cut_ring's cards, splits_km, seams, cov, opaque, edges).  Needs RIDGE_TILES / RIDGE_WORK."""
@@ -269,8 +259,8 @@ def bake_place(p):
     near = ridge.near_march(p.get('prefilter_m', 0) or 0); ridge.check_eye_clear(near); ring = cut_ring(d, a, h, p['card_split_km'], near)
     place = dict(id=p['id'], name=p['name'], lat=p['lat'], lon=p['lon'], altitude_km=p['ground_m'] / 1000.0, eye_m=p['eye_m'], tz=p['tz'])
     view = dict(look_az_deg=p['az_center'], plane_h=ridge.H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=v['px_per_deg'], exaggeration=v['exaggeration'], horizon_row=v['horizon_row'], sky_row=v['sky_row'] * ridge.H, near_row=v['near_row'] * ridge.H)
-    meta = dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(d[0]), log_d_max=math.log(d[-1])), material=material, relief=ridge.canon_relief(p.get('relief')), erosion=ridge.canon_erosion(p.get('erosion')))
-    return dict(place=place, view=view, meta=meta, v=v, material=material, ground=(p['ground_raw_m'], p['ground_gen_m']), near5_deg=float(np.degrees(np.arctan2(np.asarray(near[2])[np.asarray(near[0]) <= 5.0] - p['eye_m'], np.asarray(near[0])[np.asarray(near[0]) <= 5.0][:, None])).max()), sky=(a.max(0), a.argmax(0), h), **ring)
+    meta = dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(d[0]), log_d_max=math.log(d[-1])), material=material, erosion=ridge.canon_erosion(p.get('erosion')))
+    return dict(place=place, view=view, meta=meta, v=v, material=material, ground=p['ground_m'], near5_deg=float(np.degrees(np.arctan2(np.asarray(near[2])[np.asarray(near[0]) <= 5.0] - p['eye_m'], np.asarray(near[0])[np.asarray(near[0]) <= 5.0][:, None])).max()), sky=(a.max(0), a.argmax(0), h), **ring)
 
 def height_range(bake):
     """The bake's encoding with the height range of its surface files: the lowest and highest height of any card pixel (alpha above zero), rounded out to 0.1 m."""
@@ -325,18 +315,6 @@ def layers(bake):
             if c['alpha'].shape[0] == 0: continue
             rgb, al = lit(c, bake['material']); sl = slice(c['top'], c['top'] + al.shape[0]); x0 = t * TILE_W; rgbs[i][sl, x0:x0 + TILE_W] = rgb[:, APRON:APRON + TILE_W]; als[i][sl, x0:x0 + TILE_W] = al[:, APRON:APRON + TILE_W]
     return rgbs, als
-def old_layers(path):
-    """layers() of a schema 3 bake directory (public/ridge/<place>-<id>): its lossy colour files lit by its own geometry files (wall code R = G = 255 read face up) under the same light.  The sheet's 'before'."""
-    path = Path(path); m = json.loads((path / 'manifest.json').read_text()); assert m['schema'] == 3; ap = m['view']['apron']; tw = m['view']['tile_w']; h = m['view']['plane_h']; k = len(m['cards'])
-    rgbs = [np.zeros((h, RING_W, 3), np.float32) for _ in range(k)]; als = [np.zeros((h, RING_W), np.float32) for _ in range(k)]
-    for t, row in enumerate(m['tiles']):
-        for i, e in enumerate(row):
-            if e is None: continue
-            c = decode((path / e['colour']['file']).read_bytes()); g = decode((path / e['geometry']['file']).read_bytes()); wall = (g[..., 0] == 255) & (g[..., 1] == 255)
-            n_r = np.where(wall, 0.0, g[..., 0] / 255.0 * 2 - 1); n_t = np.where(wall, 0.0, g[..., 1] / 255.0 * 2 - 1); sl = slice(e['top'], e['top'] + e['h']); x0 = t * tw; inner = slice(ap, ap + tw)
-            rgbs[i][sl, x0:x0 + tw] = shade(c[..., :3] / 255.0, n_r, n_t)[:, inner]; als[i][sl, x0:x0 + tw] = (c[..., 3] / 255.0)[:, inner]
-    return rgbs, als
-
 def sheet(bake):
     """Contact sheet (png bytes) at 1/4 of the ring's width, stacked: the ring composite, every card's strip alone, and the depth image (log-distance bins, far at the top, every seam); the TILES tile boundaries drawn on each.  All lit by SHEET_LIGHT over the flat
     SHEET_SKY, the card heights through the preset's material (ridge.albedo, the sheet's evaluator); reads the arrays the encoder writes (each tile's interior columns, the apron dropped)."""
@@ -349,89 +327,49 @@ def sheet(bake):
         for dy in (0, 1): depth[(nb - 1 - b) * 2 + dy, cols] = col
     return bytes(imagecodecs.png_encode(u8(np.concatenate([bounds(q(comp))] + [bounds(q(p)) for p in panels] + [bounds(depth)], 0))))
 
-def _crop(img, cov, kind):
-    """A 4x nearest-neighbour crop of a ring composite: kind 'crest' is 160 columns by 120 rows round the highest point of the skyline, 'near' the card-0 ground of tiles 21 to 23 (columns 4200 to 4800, the 150 bottom rows)."""
-    if kind == 'crest':
-        top = np.where(cov > 0.5, np.arange(cov.shape[0])[:, None], cov.shape[0]).min(0); c = int(top.argmin()); r0 = int(np.clip(top[c] - 20, 0, cov.shape[0] - 120)); x = (c - 80 + np.arange(160)) % RING_W; out = img[r0:r0 + 120][:, x]
-    else: out = img[-150:, 21 * TILE_W:24 * TILE_W]
-    return np.repeat(np.repeat(out, 4, 0), 4, 1)
 def _stack(panels, axis):
     """Panels joined along axis (0 stacked, 1 side by side) with SHEET_GAP dark pixels between."""
     parts = []
     for p in panels: parts += [p, np.full((SHEET_GAP, p.shape[1], 3) if axis == 0 else (p.shape[0], SHEET_GAP, 3), 0.1, np.float32)]
     return np.concatenate(parts[:-1], axis)
 
-def vs_raw(pid, out_dir, old_dir):
-    """The operator's sheets of one place (nothing is written under public/ridge): the old schema 3 bake in old_dir, the preset's own relief knobs ('large-scale') and CAND_B over them ('medium'), each at 1/4 of the ring's width stacked in that order top to bottom, the 4x crops (a crest of the Matterhorn, the near ground of the Grand Canyon's card 0) side by side or stacked in the same order, and a table of what the generalisation moved: the skyline against the same
-    preset with its relief removed (the identity case of the same path), in metres (how far the ground under the generalised skyline's own ray sample moved) and in rows of the frame (max and p99), the eye ground raw and generalised, the relief seconds and peak RSS when computed in this process, and the surface bytes against the old colour bytes, the worst tile against TILE_BYTES_MAX (a cap is never raised to fit).  Files named <place>__<what>__<panels in order>.png and <place>__table.txt."""
-    import ridge
-    out = Path(out_dir); out.mkdir(parents=True, exist_ok=True); p0 = ridge.load_preset(pid)
-    if not p0.get('relief'): raise Refusal(f'{pid} has no relief: there is nothing to compare')
-    old = Path(old_dir) / json.loads((Path(old_dir) / 'index.json').read_text())['places'][pid]; om = json.loads((old / 'manifest.json').read_text())
-    raw_a, raw_hh = skyline({k: v for k, v in p0.items() if k != 'relief'}); orgb, oal = old_layers(old); names = ['old-schema3']; imgs = [flatten(orgb, oal)]; lines = [f'{pid}  relief {json.dumps(p0["relief"])}  (medium: {json.dumps(CAND_B)} over it)']
-    ob = [sum(e['colour']['bytes'] for e in row if e) for row in om['tiles']]; og = [sum(e['geometry']['bytes'] for e in row if e) for row in om['tiles']]
-    lines.append(f'old schema-3 bake {old.name}: colour {sum(ob)} B, geometry {sum(og)} B, worst tile {max(a + b for a, b in zip(ob, og))} B, place {om["bytes"]} B')
-    for name, p in (('large-scale', p0), ('medium', dict(p0, relief=dict(p0['relief'], **CAND_B)))):
-        ridge.STATS.clear()
-        try: bake = bake_place(p)
-        except Refusal as ex: lines.append(f'{name}: the bake is refused: {ex}'); continue         # a refusal is the finding: the sheet goes on without that panel
-        names.append(name); sa, sk, sh = bake['sky']; ppd = bake['view']['px_per_deg_v']; cols = np.arange(RING_W); dm = np.abs(sh[sk, cols] - raw_hh[sk, cols]); dr = np.abs(sa - raw_a) * ppd; st = ridge.STATS
-        lines.append(f'{name}: skyline drift vs the survey: ground under the skyline sample moved max {dm.max():.1f} m p99 {np.percentile(dm, 99):.1f} m; frame rows max {dr.max():.1f} p99 {np.percentile(dr, 99):.1f} (px_per_deg_v {ppd:.1f}); eye ground survey {bake["ground"][0]:.1f} m, generalised and final {bake["ground"][1]:.1f} m, eye {bake["place"]["eye_m"]:.1f} m; highest near-ground angle within 5 m {bake["near5_deg"]:+.1f} deg; '
-                     + (f'relief {st["relief_s"]:.0f} s, peak RSS {st["relief_rss_mb"]:.0f} MB' if st else 'relief cached (not timed)'))
-        try:
-            pk = pack(bake); sb = [sum(len(e['surface']) for e in row if e) for row in pk['tiles']]; tb = [sum(len(e['surface']) + len(e['geometry']) for e in row if e) for row in pk['tiles']]
-            lines.append(f'{name}: surface {sum(sb)} B (old colour {sum(ob)} B), geometry {sum(tb) - sum(sb)} B, worst tile {max(tb)} B of {TILE_BYTES_MAX}{" OVER" if max(tb) > TILE_BYTES_MAX else ""}, place {sum(tb)} B of {PLACE_BYTES_MAX}{" OVER" if sum(tb) > PLACE_BYTES_MAX else ""}; r_max {pk["camera"]["r_max_m"]:g} m')
-        except Refusal as ex: lines.append(f'{name}: pack refuses: {ex}')
-        imgs.append(flatten(*layers(bake))); del bake
-    q = lambda a: a.reshape((a.shape[0], RING_W // 4, 4, 3)).mean(2); tag = '__'.join(names)
-    (out / f'{pid}__ring-quarter-width__{tag}.png').write_bytes(bytes(imagecodecs.png_encode(u8(_stack([q(i[0]) for i in imgs], 0)))))
-    if pid == 'matterhorn': (out / f'{pid}__crest-4x__{tag}.png').write_bytes(bytes(imagecodecs.png_encode(u8(_stack([_crop(*i, 'crest') for i in imgs], 1)))))
-    if pid == 'grandcanyon': (out / f'{pid}__card0-near-ground-tiles-21-23-4x__{tag}.png').write_bytes(bytes(imagecodecs.png_encode(u8(_stack([_crop(*i, 'near') for i in imgs], 0)))))
-    (out / f'{pid}__table.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8'); print('\n'.join(lines), flush=True)
-
 EROSION_SPREAD = (('mild', dict(amplitude_m=4.0, cell_m=240.0)), ('default', dict(amplitude_m=8.0, cell_m=240.0)), ('strong', dict(amplitude_m=16.0, cell_m=160.0)))   # strengths the operator picks between by eye (look knobs; the preset's own octaves, gully weight, detail and fade stay)
-RAW_BASES = ('fuji', 'amadablam')      # places whose sheet also shows the raw survey as a base, erosion with and without the generalisation
 def vs_erosion(pid, out_dir, erosion=None):
-    """The operator's erosion sheets of one place (nothing is written under public/ridge): the base surfaces 'medium' (the preset's relief under CAND_B, the Sculptor medium scale) and, for RAW_BASES, 'raw' (no relief), each as panels top to bottom: no erosion, then the preset's erosion at each EROSION_SPREAD strength.  Every panel is the same code path (bake_place), erosion removed or changed in the preset.
-    Files <place>__<base>__ring-quarter-width__<panels>.png (the ring at 1/4 of its width, the view's rows whole), <place>__<base>__look-crop-fullres__<panels>.png (1200 ring columns round the rest azimuth, every pixel, no scaling) and <place>__erosion-table.txt: per panel the helper seconds and calls, the bake seconds, the skyline drift against that base's own no-erosion panel (max and p99, metres and rows), the eye ground, the near ground angle and the worst tile against TILE_BYTES_MAX."""
+    """The operator's erosion sheets of one place (nothing is written under public/ridge): the survey (the preset as it is, base 'survey') as panels top to bottom: no erosion, then the preset's erosion at each EROSION_SPREAD strength.  Every panel is the same code path (bake_place), erosion removed or changed in the preset.
+    Files <place>__survey__ring-quarter-width__<panels>.png (the ring at 1/4 of its width, the view's rows whole), <place>__survey__look-crop-fullres__<panels>.png (1200 ring columns round the rest azimuth, every pixel, no scaling) and <place>__erosion-table.txt: per panel the helper seconds and calls, the bake seconds, the skyline drift against the no-erosion panel (max and p99, metres and rows), the eye ground, the near ground angle and the worst tile against TILE_BYTES_MAX."""
     import ridge
     out = Path(out_dir); out.mkdir(parents=True, exist_ok=True); p0 = ridge.load_preset(pid)
     if erosion is not None: p0 = dict(p0, erosion=erosion)       # the sheet's own base knobs for a place that ships none (vienna, for the record)
-    if not ridge.canon_erosion(p0.get('erosion')) or not p0.get('relief'): raise Refusal(f'{pid} has no erosion and relief: there is nothing to compare')
-    bases = [('medium', dict(p0, relief=dict(p0['relief'], **CAND_B)))] + ([('raw', {k: v for k, v in p0.items() if k != 'relief'})] if pid in RAW_BASES else []); lines = [f'{pid}  erosion {json.dumps(p0["erosion"])}  spread {json.dumps(dict(EROSION_SPREAD))}']; q = lambda a: a.reshape((a.shape[0], RING_W // 4, 4, 3)).mean(2)
-    for base, pb in bases:
-        names, imgs, crops, ref = [], [], [], None
-        for label, kn in (('none', None),) + EROSION_SPREAD:
-            p = {k: v for k, v in pb.items() if k != 'erosion'} if kn is None else dict(pb, erosion=dict(p0['erosion'], **kn)); name = f'{base}-{label}' + ('' if kn is None else f'{kn["amplitude_m"]:g}m{kn["cell_m"]:g}'); ridge.STATS.clear(); t0 = time.time()
-            try: bake = bake_place(p)
-            except Refusal as ex: lines.append(f'{name}: the bake is refused: {ex}'); continue         # a refusal is the finding: the sheet goes on without that panel
-            sec = time.time() - t0; sa, sk, sh = bake['sky']; ppd = bake['view']['px_per_deg_v']; cols = np.arange(RING_W)
-            if kn is None: ref = (sa, sh); drift = 'reference'
-            else: dm = np.abs(sh[sk, cols] - ref[1][sk, cols]); dr = np.abs(sa - ref[0]) * ppd; drift = f'skyline drift vs {base}-none: ground under the skyline sample moved max {dm.max():.1f} m p99 {np.percentile(dm, 99):.1f} m, frame rows max {dr.max():.1f} p99 {np.percentile(dr, 99):.1f} (px_per_deg_v {ppd:.1f})'
-            st = ridge.STATS; er = f'helper {st["erosion_helper_s"]:.1f} s ({st["erosion_s"]:.1f} s with IO), {st["erosion_calls"]} phacelle calls on {st["erosion_active"]} of {st["erosion_samples"]} samples' if 'erosion_s' in st else 'no helper call'
-            try: pk = pack(bake); tb = [sum(len(e['surface']) + len(e['geometry']) for e in row if e) for row in pk['tiles']]; size = f'worst tile {max(tb)} B of {TILE_BYTES_MAX}{" OVER" if max(tb) > TILE_BYTES_MAX else ""}, place {sum(tb)} B of {PLACE_BYTES_MAX}{" OVER" if sum(tb) > PLACE_BYTES_MAX else ""}'
-            except Refusal as ex: size = f'pack refuses: {ex}'
-            lines.append(f'{name}: {drift}; eye ground survey {bake["ground"][0]:.1f} m, generalised {bake["ground"][1]:.1f} m, eye {bake["place"]["eye_m"]:.1f} m; highest near-ground angle within 5 m {bake["near5_deg"]:+.1f} deg; {er}; bake {sec:.0f} s wall (a cached march is not timed); {size}')
-            names.append(name); img = flatten(*layers(bake)); imgs.append(img); c0 = int(round(bake['view']['look_az_deg'] / 360.0 * RING_W)); crops.append(img[0][:, (c0 - 600 + np.arange(1200)) % RING_W]); del bake
-        tag = '__'.join(names)
-        (out / f'{pid}__{base}__ring-quarter-width__{tag}.png').write_bytes(bytes(imagecodecs.png_encode(u8(_stack([q(i[0]) for i in imgs], 0)))))
-        (out / f'{pid}__{base}__look-crop-fullres__{tag}.png').write_bytes(bytes(imagecodecs.png_encode(u8(_stack(crops, 0)))))
-    (out / f'{pid}__erosion-table.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8'); print('\n'.join(lines), flush=True)
+    if not ridge.canon_erosion(p0.get('erosion')): raise Refusal(f'{pid} has no erosion: there is nothing to compare')
+    lines = [f'{pid}  erosion {json.dumps(p0["erosion"])}  spread {json.dumps(dict(EROSION_SPREAD))}']; q = lambda a: a.reshape((a.shape[0], RING_W // 4, 4, 3)).mean(2); names, imgs, crops, ref = [], [], [], None
+    for label, kn in (('none', None),) + EROSION_SPREAD:
+        p = {k: v for k, v in p0.items() if k != 'erosion'} if kn is None else dict(p0, erosion=dict(p0['erosion'], **kn)); name = f'survey-{label}' + ('' if kn is None else f'{kn["amplitude_m"]:g}m{kn["cell_m"]:g}'); ridge.STATS.clear(); t0 = time.time()
+        try: bake = bake_place(p)
+        except Refusal as ex: lines.append(f'{name}: the bake is refused: {ex}'); continue         # a refusal is the finding: the sheet goes on without that panel
+        sec = time.time() - t0; sa, sk, sh = bake['sky']; ppd = bake['view']['px_per_deg_v']; cols = np.arange(RING_W)
+        if kn is None: ref = (sa, sh); drift = 'reference'
+        else: dm = np.abs(sh[sk, cols] - ref[1][sk, cols]); dr = np.abs(sa - ref[0]) * ppd; drift = f'skyline drift vs survey-none: ground under the skyline sample moved max {dm.max():.1f} m p99 {np.percentile(dm, 99):.1f} m, frame rows max {dr.max():.1f} p99 {np.percentile(dr, 99):.1f} (px_per_deg_v {ppd:.1f})'
+        st = ridge.STATS; er = f'helper {st["erosion_helper_s"]:.1f} s ({st["erosion_s"]:.1f} s with IO), {st["erosion_calls"]} phacelle calls on {st["erosion_active"]} of {st["erosion_samples"]} samples' if 'erosion_s' in st else 'no helper call'
+        try: pk = pack(bake); tb = [sum(len(e['surface']) + len(e['geometry']) for e in row if e) for row in pk['tiles']]; size = f'worst tile {max(tb)} B of {TILE_BYTES_MAX}{" OVER" if max(tb) > TILE_BYTES_MAX else ""}, place {sum(tb)} B of {PLACE_BYTES_MAX}{" OVER" if sum(tb) > PLACE_BYTES_MAX else ""}'
+        except Refusal as ex: size = f'pack refuses: {ex}'
+        lines.append(f'{name}: {drift}; eye ground {bake["ground"]:.1f} m, eye {bake["place"]["eye_m"]:.1f} m; highest near-ground angle within 5 m {bake["near5_deg"]:+.1f} deg; {er}; bake {sec:.0f} s wall (a cached march is not timed); {size}')
+        names.append(name); img = flatten(*layers(bake)); imgs.append(img); c0 = int(round(bake['view']['look_az_deg'] / 360.0 * RING_W)); crops.append(img[0][:, (c0 - 600 + np.arange(1200)) % RING_W]); del bake
+    tag = '__'.join(names)
+    (out / f'{pid}__survey__ring-quarter-width__{tag}.png').write_bytes(bytes(imagecodecs.png_encode(u8(_stack([q(i[0]) for i in imgs], 0)))))
+    (out / f'{pid}__survey__look-crop-fullres__{tag}.png').write_bytes(bytes(imagecodecs.png_encode(u8(_stack(crops, 0)))))
+    (out / f'{pid}__erosion-table.txt').write_text(chr(10).join(lines) + chr(10), encoding='utf-8'); print(chr(10).join(lines), flush=True)
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0]); ap.add_argument('place', nargs='?'); ap.add_argument('--tiles'); ap.add_argument('--out'); ap.add_argument('--work'); ap.add_argument('--sheet', help='a contact sheet png; with --vs-raw, the directory of the operator sheets')
-    ap.add_argument('--vs-raw', action='store_true', help='the operator sheets of the place: old bake | its relief | candidate B, and the tables (writes nothing under --out)'); ap.add_argument('--erosion', help='--vs-erosion: the base erosion knobs as JSON, for a place whose preset ships none'); ap.add_argument('--vs-erosion', action='store_true', help='the erosion sheets of the place: the Sculptor medium surface (and the raw survey for fuji, amadablam) without and with erosion at a spread of strengths (writes nothing under --out)'); ap.add_argument('--old', default=str(HERE.parent.parent / 'public' / 'ridge'), help='the schema 3 bakes of --vs-raw'); ap.add_argument('--write-schema', action='store_true')
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0]); ap.add_argument('place', nargs='?'); ap.add_argument('--tiles'); ap.add_argument('--out'); ap.add_argument('--work'); ap.add_argument('--sheet', help='a contact sheet png; with --vs-erosion, the directory of the operator sheets')
+    ap.add_argument('--erosion', help='--vs-erosion: the base erosion knobs as JSON, for a place whose preset ships none'); ap.add_argument('--vs-erosion', action='store_true', help='the erosion sheets of the place: the survey without and with erosion at a spread of strengths (writes nothing under --out)'); ap.add_argument('--write-schema', action='store_true')
     ap.add_argument('--switch-index', action='store_true', help='point out/index.json at the new bake and delete the previous one (without it the index is left alone)')
     a = ap.parse_args(argv)
     if a.write_schema: (HERE / 'ridge-bake.schema.json').write_bytes((json.dumps(SCHEMA, indent=1, ensure_ascii=False) + '\n').encode('utf-8')); return 0
-    if not (a.place and a.tiles and (a.out or a.vs_raw or a.vs_erosion)): ap.error('place, --tiles and --out (or --vs-raw, --vs-erosion) are required')
+    if not (a.place and a.tiles and (a.out or a.vs_erosion)): ap.error('place, --tiles and --out (or --vs-erosion) are required')
     os.environ['RIDGE_TILES'] = a.tiles; os.environ['RIDGE_WORK'] = a.work or os.path.join(os.environ.get('TMPDIR', tempfile.gettempdir()), 'ridge-bake-work'); os.makedirs(os.environ['RIDGE_WORK'], exist_ok=True)
     if a.vs_erosion:
         if not a.sheet: ap.error('--vs-erosion needs --sheet DIR')
         vs_erosion(a.place, a.sheet, json.loads(a.erosion) if a.erosion else None); return 0
-    if a.vs_raw:
-        if not a.sheet: ap.error('--vs-raw needs --sheet DIR')
-        vs_raw(a.place, a.sheet, a.old); return 0
     bake = bake_place(a.place)
     if a.sheet: Path(a.sheet).write_bytes(sheet(bake))
     packed = pack(bake); rp = packed['report']

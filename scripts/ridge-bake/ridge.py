@@ -9,7 +9,7 @@ Offline baker for the ridge backdrop (scripts/ridge-bake); export.py drives it.
   ring_cols(a, c0, n)              : n columns of the ring from column c0, periodic (the tile cut)
   coverage(d, a) / seams(cov, ..)  : visible rows per log-distance bin; one forward-energy seam per authored split, per column, periodic round the ring
   normals(d, h) / cards(...)       : per-sample normals; the K+1 cards (coverage, distance, normal, height), each cropped to its band of rows
-  relief / mosaic                  : the terrain surface M' (the survey generalised by curvature, ruling ridge-terrain-curvature-generalisation): the one array every stage after it reads, through cubic
+  mosaic(p)                        : the survey (GLO-30 tiles) as one float32 array: the terrain every later stage reads, through cubic
 Vertical exaggeration is AUTHORED and derived per view by set_view (printed on the page).  The client owns lighting, haze and ink (ruling ridge-cards-runtime-lit)."""
 import sys, time, math, json
 import os, hashlib, subprocess, tempfile
@@ -46,7 +46,8 @@ def load_preset(pid, path=Path(__file__).resolve().parent / 'places.json'):
     try: ZoneInfo(tz)
     except (ZoneInfoNotFoundError, ValueError, OSError): raise Refusal(f"preset {pid}: tz {tz!r} is not a time zone the system knows")
     if 'ground_override_m' in p: raise Refusal(f"preset {pid}: ground_override_m is gone: the eye stands eye_h_m above the final surface at the observer, never at a stored altitude")
-    canon_relief(p.get('relief')); canon_erosion(p.get('erosion'))
+    if 'relief' in p: raise Refusal(f"preset {pid}: relief is gone (ruling sculptor-out): the terrain is the survey plus erosion")
+    canon_erosion(p.get('erosion'))
     return p
 
 # ====================================================================== configuration, DEM
@@ -65,98 +66,17 @@ def cache_key(*parts):
     for q in parts: h.update(q.tobytes() if isinstance(q, np.ndarray) else repr(q).encode()); h.update(b'|')
     return h.hexdigest()[:12]
 
-# ====================================================================== the terrain surface: raw survey -> relief() -> the one array every later stage reads
-RELIEF_VERSION = 1                     # bump with any change to relief() or its helpers: it is part of mosaic_key, so no stale generalised array is read
-RELIEF_KNOBS = dict(detail=0.0, ridge_removal=2.0, ridge_gain=0.0, ridge_sharpness=1.5, valley_removal=2.0, valley_gain=0.0, valley_limit=0.8, slope_threshold_deg=25.0, max_shift_m=None)
-def canon_relief(r):
-    """The canonical knob dict of a places.json `relief` object, or None for the identity: absent, or detail, ridge_gain and valley_gain all 0 (max_shift_m alone moves nothing).  Unknown keys and out-of-range values are a Refusal.  Knobs are in the published tool's own units: the sigmas, in posts of 30 m, are 0.4 detail, 0.7 ridge_removal and 0.7 valley_removal."""
-    if r is None: return None
-    if not isinstance(r, dict): raise Refusal("relief must be an object of knobs or absent")
-    bad = sorted(set(r) - set(RELIEF_KNOBS))
-    if bad: raise Refusal(f"relief: unknown knob {', '.join(bad)} (known: {', '.join(RELIEF_KNOBS)})")
-    k = dict(RELIEF_KNOBS, **r)
-    for n, v in k.items():
-        if v is None and n == 'max_shift_m': continue
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0: raise Refusal(f"relief.{n} must be a number of at least 0, not {v!r}")
-    if k['max_shift_m'] == 0 or k['slope_threshold_deg'] >= 90 or k['valley_gain'] > 1: raise Refusal("relief: max_shift_m must be above 0 (null: unbounded), slope_threshold_deg below 90 and valley_gain at most 1")
-    if k['detail'] == 0 and k['ridge_gain'] == 0 and k['valley_gain'] == 0: return None
-    return {n: None if v is None else float(v) for n, v in k.items()}
-
-def gauss(X, s, cy, cx):
-    """Separable Gaussian low-pass of the grid X with sigma s posts of 30 m, i.e. 30 s metres, in pixels per axis from the true cell size (cy m north-south, cx m east-west) so it is round on the ground; kernel radius ceil(3 sigma), edge samples replicated; s = 0 returns X itself (callers never modify the result in place)."""
-    if s <= 0: return X
-    for ax, c in ((0, cy), (1, cx)):
-        sg = 30.0 * s / c; r = int(math.ceil(3 * sg)); n = X.shape[ax]
-        if r == 0: continue
-        k = np.exp(-0.5 * (np.arange(r + 1) / sg) ** 2); k /= k[0] + 2 * k[1:].sum(); k = k.astype(np.float32)
-        pad = np.pad(X, ((r, r), (0, 0)) if ax == 0 else ((0, 0), (r, r)), mode='edge'); sl = (lambda a: (slice(a, a + n), slice(None))) if ax == 0 else (lambda a: (slice(None), slice(a, a + n)))
-        acc = pad[sl(r)] * k[0]
-        for i in range(1, r + 1): acc += k[i] * (pad[sl(r - i)] + pad[sl(r + i)])
-        X = acc
-    return X
-
-def _strips(Z, rows=512):
-    """(a, b, S) for row strips [a, b) of the grid Z: S is the strip with one replicated neighbour row and column all round, float64, shape (b - a + 2, columns + 2)."""
-    n = Z.shape[0]
-    for a in range(0, n, rows):
-        b = min(a + rows, n); S = np.asarray(Z[np.clip(np.arange(a - 1, b + 1), 0, n - 1)], np.float64); yield a, b, np.pad(S, ((0, 0), (1, 1)), mode='edge')
-def curvature(Z, cy, cx, ridge):
-    """Evans-Young curvature of Z: a 3x3 quadratic fit per post with the true cell sizes (r = d2z/dx2 east, t = d2z/dy2 north, s = d2z/dxdy, slopes p east and q north; Evans 1979, Zevenbergen and Thorne 1987, Pennock 1987, Wood 1996, Shary 2002).  The principal curvatures are the eigenvalues of [[r, s], [s, t]]: a crest bends down (lmin < 0), a trough bends up (lmax > 0).
-    ridge: (kmax, plan) float32, kmax = max(0, -lmin) the bend of a crest, plan = (r q2 - 2 s p q + t p2) / (p2 + q2) (0 on level ground): negative where a contour bulges out like a spur, positive in a hollow.  Not ridge: (m, None), m = max(0, lmax) the bend of a trough."""
-    out = np.zeros(Z.shape, np.float32); pl = np.zeros(Z.shape, np.float32) if ridge else None
-    for a, b, S in _strips(Z):
-        m = S.shape[1] - 2; v = lambda di, dj: S[1 + di:1 + di + b - a, 1 + dj:1 + dj + m]
-        z1, z2, z3, z4, z5, z6, z7, z8, z9 = (v(-1, -1), v(-1, 0), v(-1, 1), v(0, -1), v(0, 0), v(0, 1), v(1, -1), v(1, 0), v(1, 1))
-        r = (z1 + z3 + z4 + z6 + z7 + z9 - 2 * (z2 + z5 + z8)) / (3 * cx * cx); t = (z1 + z2 + z3 + z7 + z8 + z9 - 2 * (z4 + z5 + z6)) / (3 * cy * cy); s = (z3 + z7 - z1 - z9) / (4 * cx * cy)
-        w = np.sqrt(((r - t) / 2) ** 2 + s * s); mid = (r + t) / 2
-        if ridge:
-            p = (z3 + z6 + z9 - z1 - z4 - z7) / (6 * cx); q = (z1 + z2 + z3 - z7 - z8 - z9) / (6 * cy); den = p * p + q * q; ok = den > 1e-18
-            out[a:b] = np.maximum(0.0, w - mid); pl[a:b] = np.where(ok, (r * q * q - 2 * s * p * q + t * p * p) / np.where(ok, den, 1.0), 0.0)
-        else: out[a:b] = np.maximum(0.0, mid + w)
-    return out, pl
-def _unit(X):
-    lo, hi = float(X.min()), float(X.max()); return (X - lo) / np.float32(hi - lo) if hi > lo else np.zeros_like(X)
-
-def relief(M, k, cell_y_m, cell_x_m):
-    """The terrain generalisation: M (rows north to south, float32 metres, posts cell_y_m north-south and cell_x_m east-west) -> float32 of the same shape; M itself when the knobs are the identity (canon_relief None).  After the published method of Leonowicz, Jenny and Hurni (2010, Cartographica 45(1) 64-74; Cartographic Perspectives 67, 51-60): a base surface, a
-    ridge weight and a valley weight from the curvature of low-passed copies, a flat mask from slope, a ridge-lifted and a valley-deepened copy of the base, blended by the mask.  G(X, s) is gauss(): sigma s posts.
-      B = G(M, 0.4 detail).   wr: kmax of Z = G(M, 0.7 ridge_removal), rescaled 0..1, plus the plan curvature mapped to +-ridge_sharpness (a spur positive, a hollow negative, each over its own extreme), G(., 0.7), rescaled 0..1.
-      ws: slope of M by central differences, G(., 0.4 detail), min(., T) / T with T = slope_threshold_deg, G(., 0.4 detail); T = 0 gives 1.   wv: the bend m of a trough in Z = G(M, 0.7 valley_removal), min(m / (valley_limit max m), 1), 0 where there is none.
-      Hm = B (1 + ridge_gain wr), Hl = B (1 - valley_gain wv), out = ws Hm + (1 - ws) Hl: the factors act on absolute elevation, so sea level is the fixed point.  max_shift_m s: out = M + s tanh((out - M) / s), so no post moves s or more.  Heights, never colour: this is the one owner of the accentuation."""
-    k = canon_relief(k)
-    if k is None: return M
-    cy, cx = cell_y_m, cell_x_m; M = np.asarray(M, np.float32); g = lambda X, s: gauss(X, s, cy, cx); det = 0.4 * k['detail']; B = g(M, det)
-    if k['ridge_gain']:
-        kmax, plan = curvature(g(M, 0.7 * k['ridge_removal']), cy, cx, True); pmax, pmin = float(plan.max()), float(plan.min()); plan = np.where(plan > 0, plan / pmax if pmax > 0 else 0.0, plan / -pmin if pmin < 0 else 0.0).astype(np.float32)
-        wr = _unit(g(_unit(kmax) - np.float32(k['ridge_sharpness']) * plan, 0.7)); del kmax, plan; Hm = B * (1 + np.float32(k['ridge_gain']) * wr); del wr
-    else: Hm = B
-    if k['valley_gain']:
-        m, _ = curvature(g(M, 0.7 * k['valley_removal']), cy, cx, False); top = float(m.max())
-        wv = np.minimum(m / np.float32(k['valley_limit'] * top), 1) if top > 0 and k['valley_limit'] > 0 else np.zeros_like(m); del m; Hl = B * (1 - np.float32(k['valley_gain']) * wv); del wv
-    else: Hl = B
-    if Hm is Hl: out = np.array(B, np.float32)
-    else:
-        T = math.radians(k['slope_threshold_deg'])
-        if T > 0:
-            sl = np.zeros(M.shape, np.float32)
-            for a, b, S in _strips(M): sl[a:b] = np.arctan(np.hypot((S[1:-1, 2:] - S[1:-1, :-2]) / (2 * cx), (S[:-2, 1:-1] - S[2:, 1:-1]) / (2 * cy)))
-            ws = g(np.minimum(g(sl, det), np.float32(T)) / np.float32(T), det); del sl
-        else: ws = np.ones(M.shape, np.float32)
-        out = np.array(Hm, np.float32); out -= Hl; out *= ws; out += Hl
-    del Hm, Hl
-    if k['max_shift_m'] is not None: s = np.float32(k['max_shift_m']); out -= M; out /= s; np.tanh(out, out=out); out *= s; out += M
-    return out
-
-def raw_key(p): return cache_key('raw', sorted(tiles_for(p)), 3600)
-def mosaic_key(p):
-    """The identity of the terrain surface M' of a preset: the raw survey, the canonical relief knobs and the relief code version.  An absent and an all-neutral relief are one key."""
-    return cache_key('mosaic.v2', raw_key(p), canon_relief(p.get('relief')), RELIEF_VERSION)
-
-_raw, _mos, STATS = {}, {}, {}
-def raw_mosaic(p):
-    """The survey: the GLO-30 tiles covering the circle (bounding rows and columns) as one float32 array, cached as .npy per preset under raw_key; returns (array, lat_top, lon_left).  Missing tiles (open sea has no GLO-30 tile) are zero.  Read by relief() and raw_ground() alone."""
-    key = (p['id'], raw_key(p))
-    if key in _raw: return _raw[key]
+# ====================================================================== the terrain surface: the survey, one array every later stage reads through surface()
+STATS = {}
+_mos = {}
+def _survey_key(p): return cache_key('mosaic.v3', sorted(tiles_for(p)), 3600)
+def cell_m(p):
+    """(north-south, east-west) post spacing in metres of a preset's mosaic at its latitude: 21 m east-west against 31 m north-south at 47 N."""
+    cy = 111320.0 / 3600.0; return cy, cy * math.cos(math.radians(p['lat']))
+def mosaic(p):
+    """The survey: the GLO-30 tiles covering the circle (bounding rows and columns) as one float32 array, cached as .npy per preset under cache_key('mosaic.v3', tiles, 3600); returns (array, lat_top, lon_left).  Missing tiles (open sea has no GLO-30 tile) are zero.  The one terrain array: surface() reads it through cubic and adds the erosion delta."""
+    key = (p['id'], _survey_key(p))
+    if key in _mos: return _mos[key]
     ts = tiles_for(p); las = [t[0] for t in ts]; los = [t[1] for t in ts]; lat_top = max(las) + 1; lon_left = min(los)
     c = B / f"mosaic-{p['id']}-{key[1]}.npy"
     if c.exists(): m = np.load(c, mmap_mode='r')
@@ -165,26 +85,7 @@ def raw_mosaic(p):
         for la in range(max(las), min(las) - 1, -1):
             rows.append(np.concatenate([tifffile.imread(tile_path(la, lo)) if tile_path(la, lo).exists() else np.zeros((3600, 3600), np.float32) for lo in range(min(los), max(los) + 1)], axis=1))
         m = np.concatenate(rows, axis=0).astype(np.float32); np.save(c, m)
-    _raw[key] = (m, lat_top, lon_left); return _raw[key]
-def cell_m(p):
-    """(north-south, east-west) post spacing in metres of a preset's mosaic at its latitude: 21 m east-west against 31 m north-south at 47 N."""
-    cy = 111320.0 / 3600.0; return cy, cy * math.cos(math.radians(p['lat']))
-def _rss_mb():
-    import resource; return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
-def mosaic(p):
-    """The terrain surface M' every later stage reads: the survey through relief(), cached as .npy under mosaic_key (the survey itself when the relief is the identity).  Returns (M', lat_top, lon_left)."""
-    key = (p['id'], mosaic_key(p))
-    if key in _mos: return _mos[key]
-    m, lt, ll = raw_mosaic(p); k = canon_relief(p.get('relief'))
-    if k is not None:
-        c = B / f"relief-{p['id']}-{key[1]}.npy"
-        if not c.exists():
-            t0 = time.time(); r = relief(m, k, *cell_m(p)); STATS.update(relief_s=time.time() - t0, relief_rss_mb=_rss_mb()); tmp = c.with_name(c.stem + '.tmp.npy'); np.save(tmp, r); os.replace(tmp, c); del r
-        m = np.load(c, mmap_mode='r')
-    _mos[key] = (m, lt, ll); return _mos[key]
-def raw_ground(p):
-    """The survey's own ground at the observer: for the report and the drift bound of configure alone, no stage reads the survey for geometry."""
-    m, lt, ll = raw_mosaic(p); return float(cubic(m, lt, ll, np.array(p['lat']), np.array(p['lon'])))
+    _mos[key] = (m, lat_top, lon_left); return _mos[key]
 
 def cubic(a, lat_top, lon_left, lat, lon, grad=False):
     """Catmull-Rom bicubic sample of the grid a (16 taps) at lat, lon (arrays of one shape): it passes through every post and its gradient is continuous across cell edges (a bilinear read creases at every 30 m cell).  Taps beyond the grid replicate the edge.
@@ -252,12 +153,11 @@ def surface(lat, lon, E, N, F):
     return (h + erode(np.broadcast_to(E, shp).reshape(-1), np.broadcast_to(N, shp).reshape(-1), h, gE, gN, np.broadcast_to(F, shp).reshape(-1), k)).reshape(shp)
 
 def configure(p):
-    """Set the module state for a preset: observer, eye elevation (the final surface at the observer, ridge.surface at F = NEAR_START_M, + eye height: never a stored altitude; prints the survey's ground, the generalised ground and the final, eroded ground, and refuses a generalised ground more than max_shift_m from the survey), rest azimuth (az_center: where the view looks at rest; the ring itself is absolute compass, column 0 = north)."""
+    """Set the module state for a preset: observer, eye elevation (the final surface at the observer, ridge.surface at F = NEAR_START_M, + eye height: never a stored altitude), rest azimuth (az_center: where the view looks at rest; the ring itself is absolute compass, column 0 = north)."""
     global P
-    P = p; m, lt, ll = mosaic(p); la, lo = np.array(p['lat']), np.array(p['lon']); gen = float(cubic(m, lt, ll, la, lo)); g = float(surface(la, lo, np.zeros(()), np.zeros(()), NEAR_START_M)); rg = raw_ground(p); k = canon_relief(p.get('relief')); s = k and k['max_shift_m']
-    print(f"{p['id']}: ground at the observer survey {rg:.1f} m, generalised {gen:.1f} m, final {g:.1f} m (generalised {gen - rg:+.1f} m from the survey, eroded {g - gen:+.1f} m)", file=sys.stderr, flush=True)
-    if s is not None and abs(gen - rg) > s: raise Refusal(f"preset {p['id']}: the generalised ground at the observer differs from the survey by {abs(gen - rg):.1f} m, above max_shift_m {s:g}")
-    P['ground_m'] = g; P['eye_m'] = g + p['eye_h_m']; P['ground_raw_m'] = rg; P['ground_gen_m'] = gen
+    P = p; mosaic(p); g = float(surface(np.array(p['lat']), np.array(p['lon']), np.zeros(()), np.zeros(()), NEAR_START_M))
+    print(f"{p['id']}: ground at the observer {g:.1f} m", file=sys.stderr, flush=True)
+    P['ground_m'] = g; P['eye_m'] = g + p['eye_h_m']
     if 'look_at' in p:
         la, lo = p['look_at']; P['az_center'] = (math.degrees(math.atan2((lo - p['lon']) * math.cos(math.radians(p['lat'])), la - p['lat'])) + 360) % 360
     else: P['az_center'] = p['az_deg']
@@ -290,7 +190,7 @@ def march(curvature=True):
 def rays_key():
     """Inputs of the ray march: observer, eye elevation, range, the DEM mosaic, the sample schedule (hashed as the array it produces), the Earth / refraction constants, the ring width, and the canonical erosion knobs with the version, source and CultMath pin of the helper (None without erosion)."""
     k = canon_erosion(P.get('erosion'))
-    return cache_key('rays.v3', KERNEL, P['lat'], P['lon'], P['rmax_km'], round(float(P['eye_m']), 3), mosaic_key(P), schedule(), R_EARTH, KREF, W, k, EROSION_VERSION, helper_version() if k else None)
+    return cache_key('rays.v3', KERNEL, P['lat'], P['lon'], P['rmax_km'], round(float(P['eye_m']), 3), _survey_key(P), schedule(), R_EARTH, KREF, W, k, EROSION_VERSION, helper_version() if k else None)
 def stage0(force=False):
     c = B / f"rays-{P['id']}-{rays_key()}.npz"
     if c.exists() and not force:

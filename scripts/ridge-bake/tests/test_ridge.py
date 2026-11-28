@@ -37,11 +37,11 @@ def test_cache_keys_follow_every_input_of_the_cached_array():
     """mosaic-/rays- cache files are keyed by a digest of their inputs.  Right answer: identical inputs -> identical key (the preset id does not enter), a changed preset field (eye height, range, position), tile list or baker constant (refraction, the far floor) -> a different key."""
     saved = ridge.P
     try:
-        base = dict(id='k1', lat=47.0, lon=11.0, rmax_km=40, eye_m=2000.0); ridge.P = dict(base); k0 = (ridge.rays_key(), ridge.mosaic_key(ridge.P))
-        ridge.P = dict(base, id='other'); assert (ridge.rays_key(), ridge.mosaic_key(ridge.P)) == k0, 'the preset id changed the key'
+        base = dict(id='k1', lat=47.0, lon=11.0, rmax_km=40, eye_m=2000.0); ridge.P = dict(base); k0 = (ridge.rays_key(), ridge._survey_key(ridge.P))
+        ridge.P = dict(base, id='other'); assert (ridge.rays_key(), ridge._survey_key(ridge.P)) == k0, 'the preset id changed the key'
         for fld, v in (('eye_m', 2010.0), ('rmax_km', 41), ('lon', 11.001), ('lat', 47.001)):
             ridge.P = dict(base, **{fld: v}); assert ridge.rays_key() != k0[0], ('rays key ignores', fld)
-        ridge.P = dict(base, lat=47.0, lon=13.5); assert ridge.mosaic_key(ridge.P) != k0[1], 'mosaic key ignores the tile list'
+        ridge.P = dict(base, lat=47.0, lon=13.5); assert ridge._survey_key(ridge.P) != k0[1], 'mosaic key ignores the tile list'
         ridge.P = dict(base); old = ridge.KREF; ridge.KREF = 0.2
         try: assert ridge.rays_key() != k0[0], 'rays key ignores the refraction constant'
         finally: ridge.KREF = old
@@ -167,7 +167,7 @@ def _ring(key, hfun, splits_km):
         A, Hh = rays(hfun); ridge.P.update(eye_m=EYE); a, h = ridge.prefilter(D, Hh, 0.0); v = ridge.set_view(a.max(0)); r = export.cut_ring(D, a, h, splits_km, near_rays(hfun))
         _RING[key] = dict(r, op_ring=ridge.opaque(a), place=dict(id='synthetic', name='Synthetic', lat=48.0, lon=16.0, altitude_km=0.05, eye_m=EYE, tz='Europe/Vienna'), v=v,
                           view=dict(look_az_deg=36.0, plane_h=H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=v['px_per_deg'], exaggeration=v['exaggeration'], horizon_row=v['horizon_row'], sky_row=v['sky_row'] * H, near_row=v['near_row'] * H),
-                          meta=dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(D[0]), log_d_max=math.log(D[-1])), material=ALPINE, relief=None, erosion=None), material=ALPINE)
+                          meta=dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(D[0]), log_d_max=math.log(D[-1])), material=ALPINE, erosion=None), material=ALPINE)
     return _RING[key]
 def _tile_canvas(card, key='alpha'):
     out = np.zeros((H, TW) + card[key].shape[2:], np.float32); out[card['top']:card['top'] + card[key].shape[0]] = card[key]; return out
@@ -215,7 +215,7 @@ def _toy(dists=(3000.0, 15000.0, 50000.0), bands=(300, 400, 500), tops=(300, 150
         tile.append(dict(top=tops[i], alpha=np.ones((bands[i], n), np.float32), h=np.full((bands[i], n), 1500.0, np.float32), n_r=np.full((bands[i], n), 0.1, np.float32), n_t=np.full((bands[i], n), -0.1, np.float32), logd=ld, wall=np.zeros((bands[i], n), bool), near=np.zeros((bands[i], n), bool)))
     comp = export.composite_alpha([(c['top'], c['alpha']) for c in tile], H, n)
     return dict(cards=[[dict(c) for c in tile] for _ in range(export.TILES)], splits_km=[6.0 * (j + 1) for j in range(k - 1)], seams=np.tile(np.array(dists[:-1])[:, None] * 0.5, (1, W)), opaque=[comp.copy() for _ in range(export.TILES)],
-                view=dict(look_az_deg=36.0, plane_h=H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=100.0, exaggeration=5.0, horizon_row=60.0, sky_row=24.0, near_row=396.0), meta=dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(500.0), log_d_max=math.log(100000.0)), material=ALPINE, relief=None, erosion=None),
+                view=dict(look_az_deg=36.0, plane_h=H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=100.0, exaggeration=5.0, horizon_row=60.0, sky_row=24.0, near_row=396.0), meta=dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(500.0), log_d_max=math.log(100000.0)), material=ALPINE, erosion=None),
                 place=dict(id='toy', name='Toy', lat=0.0, lon=0.0, altitude_km=0.0, eye_m=1.0, tz='UTC'))
 def _write(out, b, packed, **kw):
     args = dict(place=b['place'], view=b['view'], meta=b['meta'], packed=packed, opaque=b['opaque'], switch_index=True); args.update(kw); return export.write_bake(out, **args)
@@ -344,7 +344,7 @@ def test_card_cap_refusals():
             try: ridge.load_preset('x', p)
             except export.Refusal: pass
             else: assert False, ('a preset with tz', bad_tz, 'was accepted')
-        place = dict(id='synthetic', name='S', lat=0.0, lon=0.0, altitude_km=0.0, eye_m=1.0, tz='UTC'); meta = dict(curvature=dict(r_earth_m=1.0, k_ref=0.1), encoding=dict(log_d_min=0.0, log_d_max=1.0), material=ALPINE, relief=None, erosion=None); view = dict(look_az_deg=0.0, plane_h=H, px_per_deg_h=1.0, px_per_deg_v=1.0, exaggeration=1.0, horizon_row=1.0, sky_row=1.0, near_row=1.0)
+        place = dict(id='synthetic', name='S', lat=0.0, lon=0.0, altitude_km=0.0, eye_m=1.0, tz='UTC'); meta = dict(curvature=dict(r_earth_m=1.0, k_ref=0.1), encoding=dict(log_d_min=0.0, log_d_max=1.0), material=ALPINE, erosion=None); view = dict(look_az_deg=0.0, plane_h=H, px_per_deg_h=1.0, px_per_deg_v=1.0, exaggeration=1.0, horizon_row=1.0, sky_row=1.0, near_row=1.0)
         full = [np.ones((H, TW)) for _ in range(32)]; cards = lambda k: [dict(near_m=None if i == 0 else 1.0, far_m=None if i == k - 1 else 1.0) for i in range(k)]; cam = dict(r_max_m=100.0, r_max_forward_m=100.0)
         big = dict(cards=cards(6), tiles=[[_flat_entry(0, H, seed=0)] + [_flat_entry(0, H) for _ in range(5)] for _ in range(32)], camera=cam, encoding=ENC4)
         try: export.write_bake(d + '/big', place, view, meta, big, full)
@@ -650,7 +650,7 @@ def test_near_march_starts_at_your_feet():
     finally: ridge.P.update(eye_m=saved)
 def test_near_march_is_float64_and_prefiltered():
     """near_march over an injected 64 x 64 mosaic: a plane tilted 5% at 3000 m gives adjacent-column near normals within 1e-3 of each other (heights in float32 would jump by 0.1 at a metre's distance); 30 m roof blocks under sigma 100 leave near heights within 2 m of each other, and without the prefilter they do not."""
-    saved = (ridge.P, ridge.PXDEG_V); lat, lon = 47.0, 11.0; n = 64; ridge.P = dict(id='nearmos', lat=lat, lon=lon, rmax_km=1, eye_m=3001.6); key = (ridge.P['id'], ridge.mosaic_key(ridge.P)); ridge.PXDEG_V = 100.0
+    saved = (ridge.P, ridge.PXDEG_V); lat, lon = 47.0, 11.0; n = 64; ridge.P = dict(id='nearmos', lat=lat, lon=lon, rmax_km=1, eye_m=3001.6); key = (ridge.P['id'], ridge._survey_key(ridge.P)); ridge.PXDEG_V = 100.0
     x = np.arange(n)[None, :] * (111320.0 * math.cos(math.radians(lat)) / 3600.0); y = np.arange(n)[:, None]
     try:
         ridge._mos[key] = ((3000.0 + 0.05 * x + 0 * y).astype(np.float32), lat + 32 / 3600.0, lon - 32 / 3600.0); dn, an, hn = ridge.near_march(0.0); nn = ridge.normals(dn, hn)
@@ -721,19 +721,11 @@ def test_the_sheet_paints_with_the_material_it_is_given():
     ca = [export.lit(x, ridge.load_material('canyon')) for x in c]; al = [export.lit(x, ALPINE) for x in c]
     assert any(not np.array_equal(p[0], q[0]) for p, q in zip(ca, al)) and all(np.array_equal(p[1], q[1]) for p, q in zip(ca, al)), 'the sheet ignores its material'
 
-# ---------------------------------------------------------------------------------------- the terrain surface: cubic, relief, keys, eye ground
-KN = dict(detail=3, ridge_removal=2, ridge_gain=0.25, ridge_sharpness=1.5, valley_removal=2, valley_gain=0.3, valley_limit=0.8, slope_threshold_deg=25, max_shift_m=60)       # the shipped defaults of places.json
-CY, CX = ridge.cell_m(dict(lat=47.0))            # 31 m north-south, 21 m east-west
+# ---------------------------------------------------------------------------------------- the terrain surface: cubic, keys, eye ground
 def _bil(a, lat_top, lon_left, lat, lon):
     """Bilinear sampling, the kernel the baker no longer has: the reference the cubic is measured against."""
     y = (lat_top - lat) * 3600 - 0.5; x = (lon - lon_left) * 3600 - 0.5; y0 = np.clip(np.floor(y).astype(int), 0, a.shape[0] - 2); x0 = np.clip(np.floor(x).astype(int), 0, a.shape[1] - 2); fy = np.clip(y - y0, 0, 1); fx = np.clip(x - x0, 0, 1)
     return a[y0, x0] * (1 - fx) * (1 - fy) + a[y0, x0 + 1] * fx * (1 - fy) + a[y0 + 1, x0] * (1 - fx) * fy + a[y0 + 1, x0 + 1] * fx * fy
-def _knife(n=121, tilt=2.0):
-    """A knife ridge 300 m high running north-south at column 60, its crest sloping down 2 m a post to the south (so the crest has a slope of its own), on 2000 m."""
-    x = np.arange(n)[None, :]; y = np.arange(n)[:, None]; return (2000.0 + np.maximum(0.0, 300.0 - 30.0 * np.abs(x - 60)) - tilt * y).astype(np.float32)
-def _trough(n=121):
-    x = np.arange(n)[None, :]; y = np.arange(n)[:, None]; return (2000.0 + np.minimum(300.0, 30.0 * np.abs(x - 60)) + 0 * y).astype(np.float32)
-
 def test_cubic_interpolates_posts_and_is_c1():
     """cubic equals the DEM at every post; on a tent ridge its gradient is continuous across the cell edge at the crest post (the two one-sided slopes agree), where bilinear sampling jumps by two posts' worth of slope; a linear surface is reproduced exactly."""
     rng = np.random.default_rng(5); a = rng.random((16, 16)) * 100; lt, ll = 47.0, 11.0; px = 1 / 3600.0
@@ -762,7 +754,7 @@ def test_schema4_writer_and_material_in_manifest():
     d = tempfile.mkdtemp()
     try:
         b = _toy(); pk = export.pack(b); a = _write(d + '/a', b, pk); m = json.load(open(a / 'manifest.json')); export.validate_manifest(m)
-        assert m['schema'] == 4 and m['material'] == ALPINE and m['relief'] is None and m['view']['apron'] == 3 and set(m['tiles'][0][0]) == {'top', 'h', 'distance_m', 'surface', 'geometry'} and m['encoding']['h_min_m'] < m['encoding']['h_max_m'] and m['encoding']['normal'] == 'rt8-up-walls'
+        assert m['schema'] == 4 and m['material'] == ALPINE and m['view']['apron'] == 3 and set(m['tiles'][0][0]) == {'top', 'h', 'distance_m', 'surface', 'geometry'} and m['encoding']['h_min_m'] < m['encoding']['h_max_m'] and m['encoding']['normal'] == 'rt8-up-walls'
         b2 = dict(b, meta=dict(b['meta'], material=ridge.load_material('canyon'))); a2 = _write(d + '/b', b2, pk); assert a2.name != a.name and json.load(open(a2 / 'manifest.json'))['material'] == ridge.load_material('canyon'), 'a material change kept the bake id'
         def bad(f, why):
             x = json.loads(json.dumps(m)); f(x)
@@ -785,8 +777,8 @@ def test_index_is_left_alone_unless_switched():
 
 def test_near_ground_normals_have_no_cell_edge_jumps():
     """On the real near ground of the Grand Canyon (the preset's raw mosaic, the 1 to 500 m march on all 6400 columns), the Catmull-Rom march's column-to-column and row-to-row normal steps have a p99 under 0.8 of the bilinear march's: the bilinear gradient jumps at every 30 m cell edge, the cubic's does not."""
-    saved = (ridge.P, ridge.PXDEG_V); p = ridge.load_preset('grandcanyon'); m, lt, ll = ridge.raw_mosaic(p); iy, ix = int((lt - p['lat']) * 3600), int((p['lon'] - ll) * 3600); r = 90; win = np.array(m[iy - r:iy + r, ix - r:ix + r], np.float64); lt2, ll2 = lt - (iy - r) / 3600.0, ll + (ix - r) / 3600.0
-    ridge.P = dict(id='nearreal', lat=p['lat'], lon=p['lon'], rmax_km=1, eye_m=float(win[r, r]) + 1.6); ridge.PXDEG_V = 100.0; key = (ridge.P['id'], ridge.mosaic_key(ridge.P))
+    saved = (ridge.P, ridge.PXDEG_V); p = ridge.load_preset('grandcanyon'); m, lt, ll = ridge.mosaic(p); iy, ix = int((lt - p['lat']) * 3600), int((p['lon'] - ll) * 3600); r = 90; win = np.array(m[iy - r:iy + r, ix - r:ix + r], np.float64); lt2, ll2 = lt - (iy - r) / 3600.0, ll + (ix - r) / 3600.0
+    ridge.P = dict(id='nearreal', lat=p['lat'], lon=p['lon'], rmax_km=1, eye_m=float(win[r, r]) + 1.6); ridge.PXDEG_V = 100.0; key = (ridge.P['id'], ridge._survey_key(ridge.P))
     try:
         ridge._mos[key] = (win, lt2, ll2); dn, an, hn = ridge.near_march(0.0); az = np.radians((np.arange(W) + 0.5) / W * 360.0); cosl = math.cos(math.radians(p['lat'])); sa, ca = np.sin(az), np.cos(az)
         hb = np.stack([_bil(win, lt2, ll2, p['lat'] + dk * ca / 111320.0, p['lon'] + dk * sa / (111320.0 * cosl)) for dk in dn]); nc, nb = ridge.normals(dn, hn), ridge.normals(dn, hb); sel = slice(20, None)       # from 20 m out: nearer, a column is under a metre wide
@@ -794,169 +786,21 @@ def test_near_ground_normals_have_no_cell_edge_jumps():
         pc, pb = np.percentile(step(nc), 99), np.percentile(step(nb), 99); print(f'   near normal step p99 cubic {pc:.4f} bilinear {pb:.4f}'); assert pc < 0.8 * pb, ('the cubic near ground still has cell edges', pc, pb)
     finally: ridge.P, ridge.PXDEG_V = saved; ridge._mos.pop(key, None)
 
-def test_relief_identity_at_neutral_knobs():
-    """detail 0, ridge_gain 0 and valley_gain 0 return the input array (equal bit for bit), an absent relief and an all-neutral one give the same mosaic_key (None), max_shift_m alone changes nothing, and any one live knob changes the key."""
-    M = np.random.default_rng(1).random((50, 60)).astype(np.float32) * 500; base = dict(id='k1', lat=47.0, lon=11.0, rmax_km=40, eye_m=2000.0)
-    for k in (dict(detail=0, ridge_gain=0, valley_gain=0), dict(detail=0, ridge_gain=0, valley_gain=0, max_shift_m=30, ridge_removal=9, slope_threshold_deg=10), {}):
-        out = ridge.relief(M, k, CY, CX); assert np.array_equal(out, M) and ridge.canon_relief(k) is None, k; assert ridge.mosaic_key(dict(base, relief=k)) == ridge.mosaic_key(base) == ridge.mosaic_key(dict(base, relief=None))
-    for knob, v in (('detail', 1), ('ridge_gain', 0.1), ('valley_gain', 0.1)): assert ridge.mosaic_key(dict(base, relief={knob: v})) != ridge.mosaic_key(base), knob
-    assert not np.array_equal(ridge.relief(M, dict(detail=3), CY, CX), M), 'a base low-pass alone did nothing'
-def test_relief_knobs_are_checked():
-    """Unknown keys, negative, non-numeric and out-of-range knobs are a Refusal from canon_relief and from load_preset (before any march); a null max_shift_m is unbounded."""
-    for bad in (dict(detial=3), dict(detail=-1), dict(ridge_gain='x'), dict(valley_gain=1.5), dict(slope_threshold_deg=90), dict(max_shift_m=0), dict(detail=True), 5):
-        try: ridge.canon_relief(bad)
-        except export.Refusal: pass
-        else: assert False, ('a relief of', bad, 'was accepted')
-    assert ridge.canon_relief(dict(KN, max_shift_m=None))['max_shift_m'] is None and ridge.canon_relief(KN)['max_shift_m'] == 60.0
-    with tempfile.TemporaryDirectory() as d:
-        p = os.path.join(d, 'p.json'); json.dump(dict(presets=[dict(id='x', tz='UTC', card_split_km=[6], relief=dict(KN, sharpness=1))]), open(p, 'w'))
-        try: ridge.load_preset('x', p)
-        except export.Refusal as e: assert 'sharpness' in str(e), str(e)
-        else: assert False, 'a preset with an unknown relief knob was loaded'
-def test_shipped_presets_carry_the_defaults():
-    """The five shipped places carry the documented relief defaults (the published 'large scale' preset, detail 3, max_shift_m null: unbounded for now) and halfdome none; the _doc names every knob."""
-    d = json.load(open(os.path.join(SRC, 'places.json'))); by = {p['id']: p for p in d['presets']}
-    for pid in ('vienna', 'matterhorn', 'fuji', 'amadablam', 'grandcanyon'): assert by[pid]['relief'] == dict(KN, max_shift_m=None), pid
-    assert 'relief' not in by['halfdome'] and all(k in d['_doc'] for k in ridge.RELIEF_KNOBS), 'the _doc lacks a knob'
-
-def test_relief_curvature_signs():
-    """On a knife ridge the maximum curvature is positive along the crest and zero five posts out on the flank, the trough measure is zero on it; in a trough the valley measure is positive in the floor, zero on a plane and on the flanks; the plan curvature is negative on a conical summit and positive in a bowl."""
-    Z = _knife(); kmax, plan = ridge.curvature(Z, CY, CX, True); assert kmax[60, 60] > 0 and (kmax[5:-5, 66:] == 0).all() and (kmax[5:-5, :54] == 0).all(), (float(kmax[60, 60]), float(kmax[60, 66]))
-    assert (ridge.curvature(Z, CY, CX, False)[0][5:-5, 55:66] == 0).all(), 'a crest has a trough measure'
-    T = _trough(); m, _ = ridge.curvature(T, CY, CX, False); assert m[60, 60] > 0 and (m[5:-5, 66:] == 0).all() and (m[5:-5, :54] == 0).all() and (ridge.curvature(T, CY, CX, True)[0][5:-5, 55:66] == 0).all(), (float(m[60, 60]), 'the trough floor is not curved up')
-    assert (ridge.curvature(np.full((30, 30), 100.0), CY, CX, False)[0] == 0).all() and (ridge.curvature(np.full((30, 30), 100.0), CY, CX, True)[0] == 0).all(), 'a plane has curvature'
-    y, x = np.mgrid[-30:31, -30:31]; cone = (3000 - 20 * np.hypot(x * CX, y * CY) / 30).astype(np.float32); _, pk = ridge.curvature(cone, CY, CX, True); _, pb = ridge.curvature(6000 - cone, CY, CX, True)
-    assert pk[30, 45] < 0 and pk[45, 30] < 0 and pb[30, 45] > 0 and pb[45, 30] > 0, ('the plan curvature has the wrong sign', float(pk[30, 45]), float(pb[30, 45]))
-def test_relief_accentuates_known_ridge():
-    """A knife ridge of known height over 30 m posts: with detail 0 (and the mountain model everywhere, slope threshold 0, since a symmetric apex has no slope of its own to switch it on) the crest rises and the flank 10 posts out rises less, so crest-over-flank relief grows; at the shipped defaults (detail 3) the crest-over-flank relief is still greater than the input's."""
-    Z = _knife(); crest, flank = Z[50, 60], Z[50, 50]; k0 = ridge.relief(Z, dict(detail=0, ridge_gain=0.25, slope_threshold_deg=0), CY, CX); up_c, up_f = k0[50, 60] - crest, k0[50, 50] - flank
-    print(f'   knife ridge, detail 0: crest +{up_c:.0f} m, flank 10 posts out +{up_f:.0f} m, relief {crest - flank:.0f} -> {k0[50, 60] - k0[50, 50]:.0f}'); assert up_c > up_f > 0 and k0[50, 60] - k0[50, 50] > crest - flank + 100, (up_c, up_f)
-    kd = ridge.relief(Z, KN, CY, CX); print(f'   knife ridge, shipped defaults: crest +{kd[50, 60] - crest:.0f} m, flank +{kd[50, 50] - flank:.0f} m, relief {crest - flank:.0f} -> {kd[50, 60] - kd[50, 50]:.1f}'); assert kd[50, 60] - kd[50, 50] > crest - flank, 'the shipped defaults do not sharpen the crest'
-    kf = ridge.relief(Z, dict(KN, max_shift_m=None), CY, CX); assert kf[50, 60] - kf[50, 50] > kd[50, 60] - kd[50, 50] + 100, 'the unbounded method is not stronger than the bounded one'
-def test_relief_deepens_known_valley():
-    """A trough with a flat floor line: the floor goes down by valley_gain times its elevation where the valley weight is 1 (the lowland model holds where the slope is nil), the rim's plateau beyond the corner is unchanged."""
-    T = _trough(); o = ridge.relief(T, dict(detail=0, valley_gain=0.3), CY, CX); drop = T[60, 60] - o[60, 60]; assert abs(drop - 0.3 * T[60, 60]) < 0.05 * 0.3 * T[60, 60], ('the floor did not go down by valley_gain x its elevation', float(drop)); assert np.abs(o[:, 100:] - T[:, 100:]).max() < 1e-3, 'the rim moved'
-def test_relief_flat_areas_unchanged():
-    """A level plane returns within 1e-3 m everywhere, edges included (zero curvature and zero slope: the flat mask hands it to the lowland model, whose valley weight is zero); on a level plane with a distant bump, posts more than 8 sigma of the largest filter away from the bump are unchanged within 1e-3 m while the bump moves.  A TILTED plane is not
-    returned unchanged by the published weights: the ridge weight is min-max rescaled over the grid, so level curvature sits at a baseline weight above 0 wherever the grid has a hollow (the replicated edge of the tilted plane makes one), and the flat mask weighs a gentle slope in; the interior deviation (25 posts from the edge) is printed and bounded by 1.6 x ridge_gain x elevation x slope / threshold."""
-    n = 140; x = np.arange(n)[None, :]; y = np.arange(n)[:, None]; L = np.full((n, n), 1500.0, np.float32); assert np.abs(ridge.relief(L, KN, CY, CX) - L).max() < 1e-3
-    B = L.copy(); B[40:46, 40:46] += 400.0; ob = ridge.relief(B, KN, CY, CX); far = np.ones(B.shape, bool); far[:40 + 6 + 24, :40 + 6 + 24] = False; assert far.sum() > 8000 and np.abs(ob - B)[far].max() < 1e-3, float(np.abs(ob - B)[far].max()); assert np.abs(ob - B)[38:48, 38:48].max() > 1.0, 'the bump did not move'
-    P = (1500.0 + 0.3 * x + 0.2 * y).astype(np.float32); dev = float(np.abs(ridge.relief(P, KN, CY, CX) - P)[25:-25, 25:-25].max()); print(f'   tilted plane (0.8 deg), interior: deviation {dev:.1f} m of 1500 (bounded by max_shift_m 60)'); assert dev < 0.25 * 1800 * np.radians(1.0) / np.radians(25.0) * 1.6, dev
-def test_relief_shift_is_bounded():
-    """With max_shift_m = s every |out - M| is below s (to float32 rounding, 1e-3 m) on a rugged synthetic surface, out - M is s tanh(unbounded change / s) (smooth and monotone, no clipped plateau), and s = null leaves the change unbounded."""
-    rng = np.random.default_rng(2); r = rng.random((150, 150)); import itertools
-    M = (2200 + 600 * (np.add.outer(np.sin(np.arange(150) / 9.0), np.cos(np.arange(150) / 7.0))) + 80 * r).astype(np.float32); free = ridge.relief(M, dict(KN, max_shift_m=None), CY, CX) - M
-    for s in (20.0, 60.0, 200.0):
-        d = ridge.relief(M, dict(KN, max_shift_m=s), CY, CX) - M; assert np.abs(d).max() < s + 1e-3, (s, float(np.abs(d).max())); assert np.abs(d - s * np.tanh(free / s)).max() < 5e-2, ('not the smooth bound', s); o = np.argsort(free.ravel()); assert (np.diff(d.ravel()[o]) >= -5e-2).all(), 'the bound is not monotone'
-    assert np.abs(free).max() > 300, 'the unbounded change is bounded'
-def test_relief_respects_cell_anisotropy():
-    """The same physical surface sampled with posts 31 m north and 21 m east, and its transpose with the cell sizes swapped, give transposed outputs within 1e-3 m; treating the cells as square would not."""
-    rng = np.random.default_rng(7); M = (150 + 120 * np.add.outer(np.sin(np.arange(110) / 5.0), np.cos(np.arange(130) / 8.0)) + 15 * rng.random((110, 130))).astype(np.float32); k = dict(KN, max_shift_m=None)
-    a = ridge.relief(M, k, CY, CX); b = ridge.relief(np.ascontiguousarray(M.T), k, CX, CY).T; assert np.abs(a - b).max() < 1e-3, float(np.abs(a - b).max()); sq = ridge.relief(M, k, CY, CY); assert np.abs(a - sq).max() > 0.5, 'square cells give the same answer: the cell size is not used'
-def test_mosaic_key_includes_relief():
-    """Changing any knob changes mosaic_key and rays_key while raw_key stays, and the preset id changes neither; the generalised cache file is read only under its own key (each knob set has its own file and content)."""
-    base = dict(id='k1', lat=47.0, lon=11.0, rmax_km=40, eye_m=2000.0, relief=KN); saved = ridge.P
+def test_march_and_near_march_read_the_one_mosaic():
+    """With the survey a plane at 1200 m under its one key, the far march and the near march both sample 1200 m: one array, no second one to disagree with."""
+    lat, lon = 47.0, 11.0; n = 400; lt, ll = lat + 200 / 3600.0, lon - 200 / 3600.0; saved = (ridge.P, ridge.PXDEG_V); ridge.P = dict(id='surfread', lat=lat, lon=lon, rmax_km=2, eye_m=1300.0); mk = (ridge.P['id'], ridge._survey_key(ridge.P)); ridge.PXDEG_V = 100.0
     try:
-        ridge.P = dict(base); k0 = (ridge.mosaic_key(base), ridge.rays_key())
-        for knob, v in dict(detail=2, ridge_removal=3, ridge_gain=0.3, ridge_sharpness=1.0, valley_removal=3, valley_gain=0.2, valley_limit=0.5, slope_threshold_deg=15, max_shift_m=40).items():
-            p = dict(base, relief=dict(KN, **{knob: v})); ridge.P = p; assert ridge.mosaic_key(p) != k0[0] and ridge.rays_key() != k0[1] and ridge.raw_key(p) == ridge.raw_key(base), knob
-        ridge.P = dict(base, id='other'); assert (ridge.mosaic_key(ridge.P), ridge.rays_key()) == k0, 'the preset id changed a key'
-        v = ridge.RELIEF_VERSION; ridge.P = dict(base)
-        try: ridge.RELIEF_VERSION = v + 1; assert ridge.mosaic_key(base) != k0[0], 'a new RELIEF_VERSION kept the surface key'
-        finally: ridge.RELIEF_VERSION = v
-    finally: ridge.P = saved
-    savedB = ridge.B; d = tempfile.mkdtemp(); ridge.B = type(savedB)(d); M = (np.random.default_rng(4).random((40, 40)) * 300 + 1000).astype(np.float32); keys = []
-    try:
-        for rl in (KN, dict(KN, ridge_gain=0.5)):
-            p = dict(base, id='cachetest', relief=rl); raw_k = (p['id'], ridge.raw_key(p)); ridge._raw[raw_k] = (M, 48.0, 10.0); out, _, _ = ridge.mosaic(p); keys.append(ridge.mosaic_key(p)); assert np.allclose(out, ridge.relief(M, rl, *ridge.cell_m(p))) and not np.array_equal(out, M)
-        assert sorted(os.listdir(d)) == sorted(f'relief-cachetest-{k}.npy' for k in keys) and keys[0] != keys[1], os.listdir(d)
-        ridge._mos.clear(); out0, _, _ = ridge.mosaic(dict(base, id='cachetest')); assert np.allclose(out0, ridge.relief(M, KN, *ridge.cell_m(base))), 'a cache file was read under another key'
-        out_n, _, _ = ridge.mosaic(dict(base, id='cachetest', relief=None)); assert np.array_equal(out_n, M), 'no relief did not return the survey'
-    finally:
-        ridge.B = savedB; shutil.rmtree(d, ignore_errors=True)
-        for k in [k for k in ridge._mos if k[0] == 'cachetest']: ridge._mos.pop(k)
-        for k in [k for k in ridge._raw if k[0] == 'cachetest']: ridge._raw.pop(k)
-def test_eye_ground_reads_relief_surface():
-    """On a synthetic mosaic the eye is exactly the final surface at the observer (ridge.surface, the cubic read of M') plus eye_h_m, never the survey; load_preset refuses a preset with ground_override_m; a generalised ground more than max_shift_m from the survey refuses the bake, and null is unbounded."""
-    n = 60; lat, lon = 47.0, 11.0; lt, ll = lat + 30.5 / 3600, lon - 30.5 / 3600; M = np.full((n, n), 1000.0, np.float32); M[28:32, 28:32] = 1100.0; M2 = M + 40.0
-    p = dict(id='eyetest', lat=lat, lon=lon, rmax_km=1, eye_h_m=1.6, az_deg=0.0, relief=dict(KN)); rk = (p['id'], ridge.raw_key(p)); mk = (p['id'], ridge.mosaic_key(p)); saved = ridge.P
-    try:
-        ridge._raw[rk] = (M, lt, ll); ridge._mos[mk] = (M2, lt, ll); q = ridge.configure(dict(p)); want = float(ridge.cubic(M2, lt, ll, np.array(lat), np.array(lon))); assert q['ground_m'] == want and abs(q['eye_m'] - (want + 1.6)) < 1e-9 and q['ground_raw_m'] != q['ground_m'], (q['ground_m'], want)
-        assert abs(float(ridge.surface(np.array(lat), np.array(lon), np.zeros(()), np.zeros(()), 1.0)) - want) < 1e-9
-        d = tempfile.mkdtemp(); pj = Path(d) / 'places.json'; base = dict(id='x', name='x', lat=lat, lon=lon, eye_h_m=1.6, az_deg=0.0, rmax_km=1, card_split_km=[6], tz='UTC'); pj.write_text(json.dumps(dict(presets=[dict(base, ground_override_m=123.0)])))
-        try: ridge.load_preset('x', pj)
-        except export.Refusal as e: assert 'ground_override_m' in str(e), str(e)
-        else: assert False, 'a stored eye altitude was accepted'
-        pj.write_text(json.dumps(dict(presets=[base]))); assert 'ground_override_m' not in ridge.load_preset('x', pj)
-        ridge._mos[mk] = (M + 100.0, lt, ll)
-        try: ridge.configure(dict(p))
-        except export.Refusal as e: assert 'max_shift_m' in str(e), str(e)
-        else: assert False, 'a ground 100 m from the survey passed a 60 m bound'
-        ridge._mos[mk] = (M + 100.0, lt, ll); assert ridge.configure(dict(p, relief=dict(KN, max_shift_m=None)))  # unbounded: no refusal
-    finally: ridge.P = saved; ridge._raw.pop(rk, None); [ridge._mos.pop(k, None) for k in [mk, (p['id'], ridge.mosaic_key(dict(p, relief=dict(KN, max_shift_m=None))))]]
-def test_schema4_carries_relief():
-    """The manifest validates with relief an object (the canonical knobs) or null; an unknown knob, a missing one and a non-object are refused; a relief change is a new bake id."""
-    d = tempfile.mkdtemp()
-    try:
-        b = _toy(); pk = export.pack(b); a = _write(d + '/a', b, pk); b2 = dict(b, meta=dict(b['meta'], relief=ridge.canon_relief(KN))); a2 = _write(d + '/b', b2, pk); m2 = json.load(open(a2 / 'manifest.json')); export.validate_manifest(m2)
-        assert a2.name != a.name and m2['relief'] == ridge.canon_relief(KN) and json.load(open(a / 'manifest.json'))['relief'] is None
-        for f, why in ((lambda x: x['relief'].update(sharpness=1.0), 'an unknown knob'), (lambda x: x['relief'].pop('detail'), 'a missing knob'), (lambda x: x.update(relief=3), 'a relief that is not an object'), (lambda x: x['relief'].update(detail='3'), 'a knob that is not a number')):
-            x = json.loads(json.dumps(m2)); f(x)
-            try: export.validate_manifest(x)
-            except export.Refusal: continue
-            raise AssertionError(why + ' validated')
-    finally: shutil.rmtree(d)
-def test_no_gpl_source_in_tree():
-    """No .java file, no class or package name of the GPL Java source of Terrain Sculptor and no path to a checkout of it anywhere in scripts/ or src/ (text files), and the baker's own files cite the 2010 papers only."""
-    import re
-    root = os.path.abspath(os.path.join(SRC, '..', '..')); roots = [SRC] + ([os.path.join(root, 'scripts'), os.path.join(root, 'src')] if os.path.isdir(os.path.join(root, 'src')) and os.path.isdir(os.path.join(root, 'scripts')) else []); pat = re.compile('|'.join(['Terrain' + 'SculptorFilter', 'Grid' + 'GaussLowPass', 'Positive' + 'MaximumCurvature', 'Negative' + 'MinimumCurvature', 'Curvature' + 'Combine', 'Weighted' + 'ScaleOperator', 'package ' + 'ika', 'import ' + 'ika'])); path_pat = re.compile('/tmp' + '/ts|OSU' + 'Cartography'); seen = 0
-    for top in roots:
-        for dp, dn, fn in os.walk(top):
-            dn[:] = [x for x in dn if x not in ('node_modules', '__pycache__', '.git')]
-            for f in fn:
-                assert not f.endswith('.java'), ('a Java file in the tree', f); p = os.path.join(dp, f)
-                try: t = open(p, encoding='utf-8').read()
-                except (UnicodeDecodeError, OSError): continue
-                seen += 1; assert not pat.search(t), ('a Terrain Sculptor source name in', p, pat.search(t).group(0))
-                if p.startswith(SRC) or os.path.abspath(p).startswith(os.path.abspath(SRC)): assert not path_pat.search(t), ('a path to the Java checkout in', p)
-    assert seen > 5, 'the scan saw no files'
-    ridge_t = open(os.path.join(SRC, 'ridge.py'), encoding='utf-8').read(); assert 'Leonowicz' in ridge_t and 'def bil(' not in ridge_t
-
-def test_march_and_near_march_read_the_surface_not_the_survey():
-    """With the survey a plane at 1000 m and the generalised surface a plane at 1200 m under one key, the far march and the near march both sample 1200 m: no stage after mosaic() reads the survey."""
-    lat, lon = 47.0, 11.0; n = 400; lt, ll = lat + 200 / 3600.0, lon - 200 / 3600.0; saved = (ridge.P, ridge.PXDEG_V); ridge.P = dict(id='surfread', lat=lat, lon=lon, rmax_km=2, eye_m=1300.0, relief=dict(KN)); rk = (ridge.P['id'], ridge.raw_key(ridge.P)); mk = (ridge.P['id'], ridge.mosaic_key(ridge.P)); ridge.PXDEG_V = 100.0
-    try:
-        ridge._raw[rk] = (np.full((n, n), 1000.0, np.float32), lt, ll); ridge._mos[mk] = (np.full((n, n), 1200.0, np.float32), lt, ll); d, A, Hh = ridge.march(); dn, an, hn = ridge.near_march(0.0)
+        ridge._mos[mk] = (np.full((n, n), 1200.0, np.float32), lt, ll); d, A, Hh = ridge.march(); dn, an, hn = ridge.near_march(0.0)
         assert np.abs(Hh - 1200.0).max() < 1e-3 and np.abs(hn - 1200.0).max() < 1e-3, (float(Hh.min()), float(Hh.max()), float(hn.min()), float(hn.max()))
-    finally: ridge.P, ridge.PXDEG_V = saved; ridge._raw.pop(rk, None); ridge._mos.pop(mk, None)
+    finally: ridge.P, ridge.PXDEG_V = saved; ridge._mos.pop(mk, None)
 
-def test_eye_check_at_first_sample():
-    """check_eye_clear counts the first near sample only (d <= NEAR_START_M, 1 m): ground at the eye refuses, ground just under passes, ground above the eye from the second sample on does not count; a 30 degree slope under the observer passes (a 5 m check would refuse it), a 70 degree face within 1 m refuses; the unmodified Grand Canyon survey passes with its real tiles."""
-    saved = ridge.P; ridge.P = dict(id='eyeclear', eye_m=100.0); dn = ridge.near_schedule(); h = np.full((len(dn), 8), 90.0); assert dn[0] == ridge.NEAR_START_M and dn[1] > ridge.NEAR_START_M
-    def clear(hh, what):
-        try: ridge.check_eye_clear((dn, None, hh))
-        except export.Refusal as e: raise AssertionError((what, str(e)))
-    try:
-        clear(h, 'ground below the eye'); h2 = h.copy(); h2[1:] = 150.0; clear(h2, 'ground above the eye from the second sample on'); h3 = h.copy(); h3[0] = 99.9; clear(h3, 'ground just under the eye at the first sample')
-        h4 = h.copy(); h4[0, 3] = 100.0
-        try: ridge.check_eye_clear((dn, None, h4))
-        except export.Refusal as e: assert 'inside a wall' in str(e), str(e)
-        else: assert False, 'ground at the eye at the first sample was accepted'
-        for deg, ok in ((30.0, True), (70.0, False)):
-            hs = 100.0 - 1.6 + np.tan(np.radians(deg)) * dn[:, None] * np.ones((1, 8)); ridge.P = dict(id='slope', eye_m=100.0)    # a slope rising from the foot of a 1.6 m eye
-            try: ridge.check_eye_clear((dn, None, hs)); assert ok, f'a {deg} degree face at the feet was accepted'
-            except export.Refusal: assert not ok, f'a {deg} degree slope was refused'
-        p = ridge.load_preset('grandcanyon'); p = dict(p, relief=None); p = ridge.configure(p); near = ridge.near_march(p.get('prefilter_m', 0) or 0)
-        try: ridge.check_eye_clear(near)
-        except export.Refusal as e: raise AssertionError(('the unmodified Grand Canyon survey was refused', str(e)))
-    finally: ridge.P = saved
 # ---------------------------------------------------------------------------------------- erosion detail (cut-ridge-erosion-detail)
 EKN = dict(amplitude_m=8.0, cell_m=240.0, octaves=6, gully_weight=0.5, detail=1.5, fade_low_m=0.0, fade_high_m=3000.0)
 def _plane_place(pid, **kw):
-    """A preset on a synthetic tilted-plane mosaic (injected under its own keys, so no tile is read) and its key pair for cleanup: (place, (raw key, mosaic key), ground function of lat, lon)."""
+    """A preset on a synthetic tilted-plane mosaic (injected under its own keys, so no tile is read) and its key for cleanup: (place, mosaic key, (array, lat_top, lon_left))."""
     lat, lon, n = 47.0, 11.0, 400; lt, ll = lat + 200 / 3600.0, lon - 200 / 3600.0; yy, xx = np.mgrid[0:n, 0:n]; M = (1000.0 + 0.4 * xx - 0.25 * yy).astype(np.float32)
-    p = dict(dict(id=pid, lat=lat, lon=lon, rmax_km=2, eye_h_m=1.6, az_deg=0.0), **kw); rk = (pid, ridge.raw_key(p)); mk = (pid, ridge.mosaic_key(p)); ridge._raw[rk] = (M, lt, ll); ridge._mos[mk] = (M, lt, ll); return p, (rk, mk), (M, lt, ll)
-def _drop(keys): ridge._raw.pop(keys[0], None); ridge._mos.pop(keys[1], None)
+    p = dict(dict(id=pid, lat=lat, lon=lon, rmax_km=2, eye_h_m=1.6, az_deg=0.0), **kw); mk = (pid, ridge._survey_key(p)); ridge._mos[mk] = (M, lt, ll); return p, mk, (M, lt, ll)
+def _drop(key): ridge._mos.pop(key, None)
 def _with_helper(fake, fn):
     """Run fn with ridge.erode replaced by fake and a stand-in helper identity, restoring both."""
     saved = ridge.erode, dict(ridge._HV); ridge.erode = fake; ridge._HV['v'] = dict(cultmath_commit='pin', source_sha256='src')
@@ -971,6 +815,17 @@ def test_erosion_knobs_refused():
         try: ridge.canon_erosion(bad)
         except Refusal: continue
         raise AssertionError(f'{bad} validated')
+
+def test_relief_key_refused():
+    """load_preset refuses a preset with a relief key, naming ruling sculptor-out (the terrain is the survey plus erosion); the shipped places.json carries none."""
+    d = tempfile.mkdtemp()
+    try:
+        pj = Path(d) / 'places.json'; pj.write_text(json.dumps(dict(presets=[dict(id='x', name='x', lat=47.0, lon=11.0, eye_h_m=1.6, az_deg=0.0, rmax_km=1, card_split_km=[6], tz='UTC', relief=dict(detail=3))])))
+        try: ridge.load_preset('x', path=pj)
+        except Refusal as e: assert 'sculptor-out' in str(e), str(e)
+        else: raise AssertionError('a preset with a relief key was loaded')
+    finally: shutil.rmtree(d)
+    assert all('relief' not in p for p in json.load(open(os.path.join(SRC, 'places.json')))['presets']), 'a shipped preset still carries a relief'
 
 def test_surface_identity_without_erosion():
     """Absent erosion, an object with amplitude_m 0 and a missing helper binary all give surface() == cubic() bit for bit; at schedule(floor=40) the far rays equal r2's march (a row by row cubic and elev), the helper is never asked."""
@@ -991,12 +846,12 @@ def test_surface_identity_without_erosion():
         for keys in out: _drop(keys)
 
 def test_rays_key_follows_erosion():
-    """Any erosion knob, EROSION_VERSION, the helper's source sha or its CultMath pin changes rays_key; mosaic_key and raw_key do not change."""
-    saved = ridge.P, ridge.EROSION_VERSION, dict(ridge._HV); base = dict(id='k1', lat=47.0, lon=11.0, rmax_km=40, eye_m=2000.0, relief=KN)
+    """Any erosion knob, EROSION_VERSION, the helper's source sha or its CultMath pin changes rays_key; the survey key does not change."""
+    saved = ridge.P, ridge.EROSION_VERSION, dict(ridge._HV); base = dict(id='k1', lat=47.0, lon=11.0, rmax_km=40, eye_m=2000.0)
     try:
-        ridge._HV['v'] = dict(cultmath_commit='pin', source_sha256='src'); ridge.P = dict(base, erosion=dict(EKN)); k0 = (ridge.rays_key(), ridge.mosaic_key(ridge.P), ridge.raw_key(ridge.P)); assert k0[0] != (ridge.P.update(erosion=None), ridge.rays_key())[1], 'erosion on and off share a key'
+        ridge._HV['v'] = dict(cultmath_commit='pin', source_sha256='src'); ridge.P = dict(base, erosion=dict(EKN)); k0 = (ridge.rays_key(), ridge._survey_key(ridge.P)); assert k0[0] != (ridge.P.update(erosion=None), ridge.rays_key())[1], 'erosion on and off share a key'
         for knob, v in dict(amplitude_m=9.0, cell_m=200.0, octaves=5, gully_weight=0.4, detail=1.0, fade_low_m=10.0, fade_high_m=3100.0).items():
-            ridge.P = dict(base, erosion=dict(EKN, **{knob: v})); assert ridge.rays_key() != k0[0] and ridge.mosaic_key(ridge.P) == k0[1] and ridge.raw_key(ridge.P) == k0[2], knob
+            ridge.P = dict(base, erosion=dict(EKN, **{knob: v})); assert ridge.rays_key() != k0[0] and ridge._survey_key(ridge.P) == k0[1], knob
         ridge.P = dict(base, erosion=dict(EKN)); ridge.EROSION_VERSION += 1; assert ridge.rays_key() != k0[0], 'EROSION_VERSION'; ridge.EROSION_VERSION -= 1
         for fld in ('source_sha256', 'cultmath_commit'): ridge._HV['v'] = dict(ridge._HV['v'], **{fld: 'other'}); assert ridge.rays_key() != k0[0], fld; ridge._HV['v'] = dict(cultmath_commit='pin', source_sha256='src')
         assert ridge.rays_key() == k0[0]
@@ -1023,12 +878,12 @@ def test_footprint_is_the_schedule_step():
     finally: ridge.P = saved; _drop(keys)
 
 def test_eye_ground_on_eroded_surface():
-    """configure sets eye_m to surface() at the observer with F = NEAR_START_M plus eye_h_m, exactly: the eye stands on the eroded ground; the generalised ground stays reported apart; a stored altitude is refused."""
+    """configure sets eye_m to surface() at the observer with F = NEAR_START_M plus eye_h_m, exactly: the eye stands on the eroded ground; a stored altitude is refused."""
     p, keys, (M, lt, ll) = _plane_place('eyeero', erosion=dict(EKN)); saved = ridge.P; seen = []
     def fake(E, N, h, gE, gN, F, k): seen.append((float(np.max(F)), float(np.max(np.abs(E))), float(np.max(np.abs(N))), float(np.ravel(gE)[0]), float(np.ravel(gN)[0]))); return np.full(np.shape(h), 7.0)
     try:
         q = _with_helper(fake, lambda: ridge.configure(dict(p))); gen = float(ridge.cubic(M, lt, ll, np.array(47.0), np.array(11.0)))
-        assert len(seen) == 1 and seen[0][:3] == (ridge.NEAR_START_M, 0.0, 0.0) and abs(q['ground_m'] - (gen + 7.0)) < 1e-9 and q['eye_m'] == q['ground_m'] + 1.6 and abs(q['ground_gen_m'] - gen) < 1e-12, (seen, q['ground_m'], gen)
+        assert len(seen) == 1 and seen[0][:3] == (ridge.NEAR_START_M, 0.0, 0.0) and abs(q['ground_m'] - (gen + 7.0)) < 1e-9 and q['eye_m'] == q['ground_m'] + 1.6, (seen, q['ground_m'], gen)
         assert abs(seen[0][3] - 0.4 / ridge.cell_m(p)[1]) < 1e-4 and abs(seen[0][4] - 0.25 / ridge.cell_m(p)[0]) < 1e-4, ('the slopes handed to the helper are the cubic gradient per metre east and north', seen[0])
         d = tempfile.mkdtemp()
         try: pj = Path(d) / 'places.json'; pj.write_text(json.dumps(dict(presets=[dict(id='x', name='x', lat=47.0, lon=11.0, eye_h_m=1.6, az_deg=0.0, rmax_km=1, card_split_km=[6], tz='UTC', ground_override_m=5.0)]))); ridge.load_preset('x', path=pj); raise AssertionError('a stored altitude validated')

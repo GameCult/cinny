@@ -13,7 +13,6 @@
     "curvature",
     "encoding",
     "material",
-    "relief",
     "erosion",
     "camera",
     "cards",
@@ -265,57 +264,6 @@
       }
      },
      "description": "The place's authored ground material (places.json materials, ridge.check_material), copied here: the client shades the surface's height with it."
-    },
-    "relief": {
-     "type": [
-      "object",
-      "null"
-     ],
-     "required": [
-      "detail",
-      "ridge_removal",
-      "ridge_gain",
-      "ridge_sharpness",
-      "valley_removal",
-      "valley_gain",
-      "valley_limit",
-      "slope_threshold_deg",
-      "max_shift_m"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "detail": {
-       "type": "number"
-      },
-      "ridge_removal": {
-       "type": "number"
-      },
-      "ridge_gain": {
-       "type": "number"
-      },
-      "ridge_sharpness": {
-       "type": "number"
-      },
-      "valley_removal": {
-       "type": "number"
-      },
-      "valley_gain": {
-       "type": "number"
-      },
-      "valley_limit": {
-       "type": "number"
-      },
-      "slope_threshold_deg": {
-       "type": "number"
-      },
-      "max_shift_m": {
-       "type": [
-        "number",
-        "null"
-       ]
-      }
-     },
-     "description": "The generalisation knobs the terrain was baked with (places.json relief, canonical), null for the survey as it is.  Provenance only: the runtime never reads it."
     },
     "erosion": {
      "type": [
