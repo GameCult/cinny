@@ -28,7 +28,6 @@ MUTANTS = {        # name -> (text in ridge.py or export.py, replacement)
  'surface: the wall bit is written as 255 (it swallows the share code)': ("128 * np.asarray(wall, np.int64)", "255 * np.asarray(wall, np.int64)"),
  'share: the OCCLUDE_LOGD comparison is reversed (a hit nearer than the threshold)': ("lh + OCCLUDE_LOGD, 'right') - 1", "lh - OCCLUDE_LOGD, 'right') - 1"),
  'share: k* is one sample late': ("th = rm[kst]", "th = rm[np.minimum(kst + 1, len(rm) - 1)]"),
- 'share: no farther-hit guard (a crest against sky gets a share)': ("(kst < len(rm) - 1) & ", ""),
  'share: the code is written without its +1 (a share of 0 reads as no edge)': ("1 + np.rint(15 * np.asarray(share, np.float64))", "np.rint(15 * np.asarray(share, np.float64))"),
  'surface: the alpha is premultiplied away (zero alpha keeps data)': ("live = a > 0", "live = a >= 0"),
  'seams: the separation between seams is ignored': ("SEAM_SEP = 0.4 ", "SEAM_SEP = 0.0 "),
@@ -132,7 +131,7 @@ MUTANTS = {        # name -> (text in ridge.py or export.py, replacement)
  'rays cache key ignores the eye elevation': ("round(float(P['eye_m']), 3), ", ""),
  'mosaic cache key ignores the tile list': ("sorted(tiles_for(p)), 3600", "3600"),
 }
-EQUIVALENT = {'fit: the error is looked for between four points': "the worst error of the best line is at the viewport's two ends for every distance and offset the bound is searched over (checked against a 20001-sample brute force in test_fit_px_is_the_continuous_error); the grid only guards a shape where it is not"}        # mutant name -> one line on why it is behaviourally equivalent (reported, not run)
+EQUIVALENT = {'share: no farther-hit guard (a crest against sky gets a share)': "equivalent: where k* is the range's last sample, th = rm[-1] and top = min(lo + p, rm[-1]) is never above it, so `th < top` already refuses; the guard in cards() is kept as the statement of the rule (test_edge_share pins the sky case itself)", 'fit: the error is looked for between four points': "the worst error of the best line is at the viewport's two ends for every distance and offset the bound is searched over (checked against a 20001-sample brute force in test_fit_px_is_the_continuous_error); the grid only guards a shape where it is not"}        # mutant name -> one line on why it is behaviourally equivalent (reported, not run)
 def execute(edit):
     """Run the fixtures on a COPY of the baker, with edit = (text, replacement) applied or None for the unmutated copy: (returncode or None if the text is gone, [(fixture, exception class, directory of the innermost traceback frame)] of every FAIL line, last stderr line)."""
     d = tempfile.mkdtemp(); shutil.copytree(SRC, os.path.join(d, 'src'), ignore=shutil.ignore_patterns('tests', '__pycache__'))
