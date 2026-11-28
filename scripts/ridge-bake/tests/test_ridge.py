@@ -489,7 +489,7 @@ def test_written_cards_decode_to_the_cards_in_memory():
                 assert np.abs(geo[..., 0] / 255.0 * 2 - 1 - c['n_r'])[solid].max() < 2 * q and np.abs(geo[..., 1] / 255.0 * 2 - 1 - c['n_t'])[solid].max() < 2 * q, 'a normal channel is off or swapped'
                 assert np.abs(enc['log_d_min'] + geo[..., 2] / 255.0 * span - c['logd'])[solid].max() < span * q, 'the log-distance is off or not over the encoding range'
                 assert np.abs(c['n_r'][solid]).mean() > 0.05 and np.abs(c['n_t'][solid]).mean() > 0.01 and np.abs(c['n_r'][solid].mean() - c['n_t'][solid].mean()) > 0.0, 'the fixture does not tell the channels apart'
-                heights.append(hh[solid]); assert (geo[..., 2][nr & live] == 0).all(), 'a near pixel is not at the clip distance (B = 0)'
+                heights.append(hh[solid]); assert (np.abs(enc['log_d_min'] + geo[..., 2] / 255.0 * span - c['logd'])[nr & live] < span * q).all() and enc['log_d_min'] == 0.0, 'a near pixel does not decode to its own distance over the range from 1 m'
         assert partial_seen > 0, 'the fixture has no partial alpha'; assert near_seen > 1000, 'the fixture has no near ground'; assert wall_seen > 0, 'the fixture has no wall'; assert np.concatenate(heights).std() > 5.0, 'the heights are flat'
     finally: shutil.rmtree(d)
 

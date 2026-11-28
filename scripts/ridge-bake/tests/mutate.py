@@ -93,6 +93,7 @@ MUTANTS = {        # name -> (text in ridge.py or export.py, replacement)
  'material: a null snow still snows': ("sn = material['snow']", "sn = material['snow'] or dict(from_m=1900, to_m=2300, colour=[0.93, 0.95, 0.97])"),
  'material: an unknown name falls back to alpine': ("if name not in tab: raise Refusal(", "if name not in tab: name = 'alpine'; ("),
  'material: the sheet takes the alpine colours whatever the place names': ("shade(ridge.albedo(c['h'], up, material), n_r, n_t)", "shade(ridge.albedo(c['h'], up, ridge.load_material('alpine')), n_r, n_t)"),
+ 'encoding: the range starts at the far march (the near ground clamps to the clip again)': ("encoding=dict(log_d_min=math.log(ridge.NEAR_START_M)", "encoding=dict(log_d_min=math.log(d[0])"),
  'rays cache key ignores the kernel': ("cache_key('rays.v3', KERNEL, ", "cache_key('rays.v3', "),
  'cubic: the weights are bilinear': ("0.5 * (-f ** 3 + 2 * f ** 2 - f), 0.5 * (3 * f ** 3 - 5 * f ** 2 + 2), 0.5 * (-3 * f ** 3 + 4 * f ** 2 + f), 0.5 * (f ** 3 - f ** 2)", "0 * f, 1 - f, f, 0 * f"),
  'eye: a stored altitude is accepted': ("    if 'ground_override_m' in p: raise Refusal", "    if False: raise Refusal"),

@@ -115,7 +115,7 @@ def encode_surface(h, enc, wall, alpha):
     a = u8(alpha); q = np.clip(np.rint((np.asarray(h, np.float64) - enc['h_min_m']) / (enc['h_max_m'] - enc['h_min_m']) * 65535), 0, 65535).astype(np.uint16); live = a > 0
     return bytes(imagecodecs.webp_encode(np.dstack([np.where(live, q >> 8, 0), np.where(live, q & 255, 0), np.where(live & np.asarray(wall, bool), 255, 0), a]).astype(np.uint8), lossless=True))
 def encode_geometry(n_r, n_t, logd, enc, wall=None):
-    """Lossless, opaque RGB: R, G = (n_r + 1) / 2, (n_t + 1) / 2 ('rt8-up-walls'; a wall pixel, the extruded face under a ridge, writes the face-up normal n_r = n_t = 0, flagged in the surface file), B = the log-distance normalised between enc log_d_min and log_d_max (a log-distance under log_d_min, the near ground under the clip, encodes as 0: the clip distance)."""
+    """Lossless, opaque RGB: R, G = (n_r + 1) / 2, (n_t + 1) / 2 ('rt8-up-walls'; a wall pixel, the extruded face under a ridge, writes the face-up normal n_r = n_t = 0, flagged in the surface file), B = the log-distance normalised between enc log_d_min and log_d_max; the range starts at the nearest distance any pixel holds, NEAR_START_M, so no pixel clamps (the near ground under the clip keeps its own distance)."""
     b = (np.asarray(logd) - enc['log_d_min']) / (enc['log_d_max'] - enc['log_d_min']); n_r, n_t = np.asarray(n_r, np.float64), np.asarray(n_t, np.float64)
     if wall is not None: m = np.asarray(wall, bool); n_r, n_t = np.where(m, 0.0, n_r), np.where(m, 0.0, n_t)
     return bytes(imagecodecs.webp_encode(np.dstack([u8((n_r + 1) / 2), u8((n_t + 1) / 2), u8(b)]), lossless=True))
@@ -259,7 +259,7 @@ def bake_place(p):
     near = ridge.near_march(p.get('prefilter_m', 0) or 0); ridge.check_eye_clear(near); ring = cut_ring(d, a, h, p['card_split_km'], near)
     place = dict(id=p['id'], name=p['name'], lat=p['lat'], lon=p['lon'], altitude_km=p['ground_m'] / 1000.0, eye_m=p['eye_m'], tz=p['tz'])
     view = dict(look_az_deg=p['az_center'], plane_h=ridge.H, px_per_deg_h=ridge.HPX_DEG, px_per_deg_v=v['px_per_deg'], exaggeration=v['exaggeration'], horizon_row=v['horizon_row'], sky_row=v['sky_row'] * ridge.H, near_row=v['near_row'] * ridge.H)
-    meta = dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(d[0]), log_d_max=math.log(d[-1])), material=material, erosion=ridge.canon_erosion(p.get('erosion')))
+    meta = dict(curvature=dict(r_earth_m=ridge.R_EARTH, k_ref=ridge.KREF), encoding=dict(log_d_min=math.log(ridge.NEAR_START_M), log_d_max=math.log(d[-1])), material=material, erosion=ridge.canon_erosion(p.get('erosion')))
     return dict(place=place, view=view, meta=meta, v=v, material=material, ground=p['ground_m'], near5_deg=float(np.degrees(np.arctan2(np.asarray(near[2])[np.asarray(near[0]) <= 5.0] - p['eye_m'], np.asarray(near[0])[np.asarray(near[0]) <= 5.0][:, None])).max()), sky=(a.max(0), a.argmax(0), h), **ring)
 
 def height_range(bake):

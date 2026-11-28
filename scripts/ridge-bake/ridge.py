@@ -168,7 +168,7 @@ def ring_cols(a, c0, n):
     return np.take(a, (c0 + np.arange(n)) % W, axis=-1)
 
 # ====================================================================== stage 0: march
-NEAR_CLIP_M = 500.0                    # authored: the far march's first sample and the boundary of parallax authority: coverage, seams, the encoding range, distance_m and r_max read terrain at or beyond it.  The ground under it is the near march (near_march), drawn by card 0 only
+NEAR_CLIP_M = 500.0                    # authored: the far march's first sample and the boundary of parallax authority: coverage, seams, distance_m and r_max read terrain at or beyond it (the encoding range starts at NEAR_START_M).  The ground under it is the near march (near_march), drawn by card 0 only
 def schedule(floor=FAR_FLOOR_M):
     """Sample distances (m) of the far march: from the near clip, steps of min(250, max(floor, 0.004 d)) to rmax_km.  Its np.gradient is the footprint F of the sample (the radial step, always coarser than the lateral d x COLW)."""
     d = [NEAR_CLIP_M]
