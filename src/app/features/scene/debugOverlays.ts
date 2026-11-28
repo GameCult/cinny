@@ -1,3 +1,4 @@
+import type { RidgeLook } from './ridge/lightCards';
 import type { BackgroundSceneConfig } from './tier';
 
 /**
@@ -19,4 +20,25 @@ export const litScaleRequested = (allowed: boolean): number | undefined => {
   if (!overlayRequested('probe', allowed)) return undefined;
   const v = Number(new URLSearchParams(window.location.search).get('litScale'));
   return Number.isFinite(v) && v > 0 ? v : undefined;
+};
+
+/**
+ * The look the page URL asks for under the overlay gate (`?relief=0.5&noise=0.35`, each a finite number in 0 to 2): the ground relief and ground noise of `DEFAULT_LOOK`
+ * replaced, to pick them by eye on a preview. {} when the overlays are not allowed (a production visitor's query does nothing) and for a value that is not such a number.
+ */
+export const lookRequested = (allowed: boolean): Partial<Pick<RidgeLook, 'groundRelief' | 'groundNoise'>> => {
+  if (!allowed) return {};
+  const q = new URLSearchParams(window.location.search);
+  const out: Partial<Pick<RidgeLook, 'groundRelief' | 'groundNoise'>> = {};
+  const read = (name: string): number | undefined => {
+    const raw = q.get(name);
+    if (raw === null || raw.trim() === '') return undefined;
+    const v = Number(raw);
+    return Number.isFinite(v) && v >= 0 && v <= 2 ? v : undefined;
+  };
+  const relief = read('relief');
+  const noise = read('noise');
+  if (relief !== undefined) out.groundRelief = relief;
+  if (noise !== undefined) out.groundNoise = noise;
+  return out;
 };

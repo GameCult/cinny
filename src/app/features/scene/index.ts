@@ -1,6 +1,6 @@
 import type { Scene, SceneOptions } from './Scene';
 import { BackgroundSceneConfig, Capabilities, SceneTier, resolveTier } from './tier';
-import { debugOverlaysAllowed, litScaleRequested } from './debugOverlays';
+import { debugOverlaysAllowed, litScaleRequested, lookRequested } from './debugOverlays';
 import { getConstellationLines, getSkyChoice, skyBandAt, subscribe } from './skyState';
 import type { FixedSkyState, SkyChoice } from './ridge/skyMoment';
 import { drawnView, ensureSkyPlace, resetSkyPlanes } from './skyPlace';
@@ -121,11 +121,13 @@ async function prepare(
       try {
         const manifestSky = ridgeSkyFor(choice, manifest.view);
         const { createBackdrop } = await import('./ridge/Backdrop');
+        const { createLighter, DEFAULT_LOOK } = await import('./ridge/lightCards');
         const heading = await import('./ridge/heading');
         backdrop = createBackdrop(
           manifest,
           manifestSky.physical as NonNullable<typeof manifestSky.physical>,
-          litScale(manifest, windowFor(manifest.view, window.innerWidth, window.innerHeight), deviceScale(), litScaleRequested(options.debug === true))
+          litScale(manifest, windowFor(manifest.view, window.innerWidth, window.innerHeight), deviceScale(), litScaleRequested(options.debug === true)),
+          { lighter: (m, sk, sc) => createLighter(m, sk, { ...DEFAULT_LOOK, ...lookRequested(options.debug === true) }, sc) }
         );
         // A place not shown before faces its rest azimuth; a rebuild for a sky keeps the heading the view has turned to. The speed is bounded from here on, not
         // from the scene's first frame: the view does not turn further than the place sustains while the tiles load.

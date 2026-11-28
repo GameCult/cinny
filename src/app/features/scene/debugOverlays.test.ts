@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { debugOverlaysAllowed, overlayRequested } from './debugOverlays';
+import { debugOverlaysAllowed, lookRequested, overlayRequested } from './debugOverlays';
 
 let search = '';
 beforeEach(() => {
@@ -45,5 +45,32 @@ describe('overlayRequested', () => {
     expect(overlayRequested('tierlabel', true)).toBe(true);
     search = '';
     expect(overlayRequested('probe', true)).toBe(false);
+  });
+});
+
+describe('lookRequested', () => {
+  it('is empty when the overlays are not allowed', () => {
+    search = '?relief=0.5&noise=0.35';
+    expect(lookRequested(false)).toEqual({});
+  });
+
+  it('reads relief and noise when allowed', () => {
+    search = '?relief=0.5&noise=0.35';
+    expect(lookRequested(true)).toEqual({ groundRelief: 0.5, groundNoise: 0.35 });
+    search = '?relief=0';
+    expect(lookRequested(true)).toEqual({ groundRelief: 0 });
+    search = '?noise=2';
+    expect(lookRequested(true)).toEqual({ groundNoise: 2 });
+    search = '';
+    expect(lookRequested(true)).toEqual({});
+  });
+
+  it('ignores a value that is not a finite number in 0 to 2', () => {
+    search = '?relief=abc&noise=-1';
+    expect(lookRequested(true)).toEqual({});
+    search = '?relief=2.5&noise=';
+    expect(lookRequested(true)).toEqual({});
+    search = '?relief=Infinity&noise=NaN';
+    expect(lookRequested(true)).toEqual({});
   });
 });

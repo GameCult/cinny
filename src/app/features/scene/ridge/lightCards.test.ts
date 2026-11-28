@@ -22,6 +22,12 @@ import {
   sunInColumn,
   materialAlbedo,
   groundOctaveWeights,
+  GROUND_LACUNARITY,
+  GROUND_WAVELENGTH_M,
+  LATTICE_OFFSET,
+  RELIEF_OCTAVE_FIRST,
+  RELIEF_WAVELENGTH_MAX_M,
+  reliefOctaveWeights,
   GROUND_OCTAVES_MAX,
 } from './lightCards';
 import type { Material } from './manifest';
@@ -696,7 +702,7 @@ describe('the ground texture per output pixel', () => {
     expect(groundOctaveWeights(1e9)).toHaveLength(0);
   });
 
-  // A JS port of the shader's hash2 and vnoiseD, to check the analytic derivative against finite differences of the value (the port is pinned to the shader by text below).
+  // JS ports of the shader's hash2, vnoise and gnoiseD (pinned to the shader by text below).
   const fract = (x: number) => x - Math.floor(x);
   const hash2 = (x: number, y: number) => {
     let px = fract(x * 123.34);
@@ -706,36 +712,130 @@ describe('the ground texture per output pixel', () => {
     py += d;
     return fract(px * py);
   };
-  const vnoiseD = (x: number, y: number): [number, number, number] => {
+  const mod = (x: number, m: number) => x - m * Math.floor(x / m);
+  const corners = (x: number, y: number, wrap: number) => {
     const ix = Math.floor(x);
     const iy = Math.floor(y);
-    const fx = x - ix;
-    const fy = y - iy;
+    const w = (v: number) => (wrap > 0 ? mod(v, wrap) : v);
+    return { fx: x - ix, fy: y - iy, x0: w(ix), x1: w(ix + 1), y0: w(iy), y1: w(iy + 1) };
+  };
+  const vnoise = (x: number, y: number, wrap = 0): number => {
+    const { fx, fy, x0, x1, y0, y1 } = corners(x, y, wrap);
     const ux = fx * fx * (3 - 2 * fx);
     const uy = fy * fy * (3 - 2 * fy);
-    const dux = 6 * fx * (1 - fx);
-    const duy = 6 * fy * (1 - fy);
-    const a = hash2(ix, iy);
-    const b = hash2(ix + 1, iy);
-    const c = hash2(ix, iy + 1);
-    const d = hash2(ix + 1, iy + 1);
-    const k = a - b - c + d;
-    return [a + (b - a) * ux + (c - a) * uy + k * ux * uy, dux * (b - a + k * uy), duy * (c - a + k * ux)];
+    const a = hash2(x0, y0);
+    const b = hash2(x1, y0);
+    const c = hash2(x0, y1);
+    const d = hash2(x1, y1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
   };
-  it("takes vnoiseD's derivative to be the finite difference of its value", () => {
-    expect(FRAGMENT).toContain('vec2 du = 6.0 * f * (1.0 - f);');
-    expect(FRAGMENT).toContain('return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * vec2(b - a + k * u.y, c - a + k * u.x));');
+  const gnoiseD = (x: number, y: number, wrap = 0): [number, number, number] => {
+    const { fx, fy, x0, x1, y0, y1 } = corners(x, y, wrap);
+    const fade = (f: number) => f * f * f * (f * (f * 6 - 15) + 10);
+    const dfade = (f: number) => 30 * f * f * (f - 1) * (f - 1);
+    const ux = fade(fx);
+    const uy = fade(fy);
+    const dux = dfade(fx);
+    const duy = dfade(fy);
+    const g = (cx: number, cy: number): [number, number] => {
+      const h = 2 * Math.PI * hash2(cx, cy);
+      return [Math.cos(h), Math.sin(h)];
+    };
+    const ga = g(x0, y0);
+    const gb = g(x1, y0);
+    const gc = g(x0, y1);
+    const gd = g(x1, y1);
+    const va = ga[0] * fx + ga[1] * fy;
+    const vb = gb[0] * (fx - 1) + gb[1] * fy;
+    const vc = gc[0] * fx + gc[1] * (fy - 1);
+    const vd = gd[0] * (fx - 1) + gd[1] * (fy - 1);
+    const k = va - vb - vc + vd;
+    const gk = [ga[0] - gb[0] - gc[0] + gd[0], ga[1] - gb[1] - gc[1] + gd[1]];
+    return [
+      va + ux * (vb - va) + uy * (vc - va) + ux * uy * k,
+      ga[0] + ux * (gb[0] - ga[0]) + uy * (gc[0] - ga[0]) + ux * uy * gk[0] + dux * (uy * k + vb - va),
+      ga[1] + ux * (gb[1] - ga[1]) + uy * (gc[1] - ga[1]) + ux * uy * gk[1] + duy * (ux * k + vc - va),
+    ];
+  };
+
+  it("takes gnoiseD's derivative to be the finite difference of its value", () => {
+    expect(FRAGMENT).toContain('vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);');
+    expect(FRAGMENT).toContain('vec2 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);');
+    expect(FRAGMENT).toContain('ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * gk + du * (u.yx * k + vec2(vb - va, vc - va))');
+    expect(FRAGMENT).toContain('float h00 = 6.28318530718 * hash2(c0);');
     const h = 1e-6;
     let worst = 0;
     for (let i = 0; i < 400; i += 1) {
-      const x = 17.3 + i * 0.37; // within cells, never on a lattice line (the derivative is continuous there but the finite difference straddles)
+      const x = 17.3 + i * 0.37; // within cells, never on a lattice line (the finite difference would straddle it)
       const y = 5.1 + i * 0.211;
-      const [, gx, gy] = vnoiseD(x, y);
-      const fx = (vnoiseD(x + h, y)[0] - vnoiseD(x - h, y)[0]) / (2 * h);
-      const fy = (vnoiseD(x, y + h)[0] - vnoiseD(x, y - h)[0]) / (2 * h);
+      const [, gx, gy] = gnoiseD(x, y);
+      const fx = (gnoiseD(x + h, y)[0] - gnoiseD(x - h, y)[0]) / (2 * h);
+      const fy = (gnoiseD(x, y + h)[0] - gnoiseD(x, y - h)[0]) / (2 * h);
       worst = Math.max(worst, Math.abs(gx - fx), Math.abs(gy - fy));
     }
-    expect(worst).toBeLessThan(1e-5);
+    expect(worst).toBeLessThan(1e-4);
+  });
+
+  it('has a slope that is continuous across lattice lines and not zero on them', () => {
+    const e = 1e-7;
+    let jump = 0;
+    let rmsX = 0;
+    let rmsY = 0;
+    const n = 200;
+    for (let i = 0; i < n; i += 1) {
+      const t = 3.05 + i * 0.0731; // along the line, off the corners
+      const k = 4 + (i % 5);
+      jump = Math.max(
+        jump,
+        Math.abs(gnoiseD(k - e, t)[1] - gnoiseD(k + e, t)[1]),
+        Math.abs(gnoiseD(k - e, t)[2] - gnoiseD(k + e, t)[2]),
+        Math.abs(gnoiseD(t, k - e)[1] - gnoiseD(t, k + e)[1]),
+        Math.abs(gnoiseD(t, k - e)[2] - gnoiseD(t, k + e)[2])
+      );
+      rmsX += gnoiseD(k, t)[1] ** 2; // the slope across the line x = k, on it
+      rmsY += gnoiseD(t, k)[2] ** 2;
+    }
+    expect(jump).toBeLessThan(1e-4);
+    expect(Math.sqrt(rmsX / n)).toBeGreaterThan(0.1); // value noise gives exactly 0 here
+    expect(Math.sqrt(rmsY / n)).toBeGreaterThan(0.1);
+  });
+
+  it('puts the lattice off the origin and wraps each corner, not the cell', () => {
+    expect(FRAGMENT).toContain('vec2 p = world / GROUND_L0 + LATTICE_OFFSET;');
+    expect(FRAGMENT).toContain('const vec2 LATTICE_OFFSET = vec2(3.325, 7.578);');
+    expect(FRAGMENT).toContain('if (wrap > 0.0) { c0 = mod(c0, wrap); c1 = mod(c1, wrap); }');
+    // the first octave at world (0, 0) is in an ordinary cell, and no octave's origin sits within 0.05 of a lattice line
+    const [ox, oy] = LATTICE_OFFSET;
+    expect([Math.floor(ox), Math.floor(oy)]).not.toEqual([0, 0]);
+    expect(hash2(Math.floor(ox), Math.floor(oy))).toBeGreaterThan(0);
+    for (let o = 0; o < GROUND_OCTAVES_MAX; o += 1) {
+      for (const v of [ox, oy]) {
+        const f = fract(v * GROUND_LACUNARITY ** o);
+        expect(Math.min(f, 1 - f)).toBeGreaterThan(0.05);
+      }
+    }
+    // the value is continuous across the seam of the 512 wrap (cell 511 to cell 0); a wrap of the cell alone read hash2(512) beside hash2(0)
+    const e = 1e-7;
+    for (let t = 0.13; t < 2; t += 0.37) {
+      expect(Math.abs(vnoise(512 - e, t, 512) - vnoise(512 + e, t, 512))).toBeLessThan(1e-4);
+      expect(Math.abs(vnoise(t, 512 - e, 512) - vnoise(t, 512 + e, 512))).toBeLessThan(1e-4);
+      expect(Math.abs(gnoiseD(512 - e, t, 512)[0] - gnoiseD(512 + e, t, 512)[0])).toBeLessThan(1e-4);
+    }
+  });
+
+  it('tilts only with the octaves under 10 m', () => {
+    expect(RELIEF_WAVELENGTH_MAX_M).toBe(10);
+    expect(RELIEF_OCTAVE_FIRST).toBe(5);
+    expect(GROUND_WAVELENGTH_M / GROUND_LACUNARITY ** RELIEF_OCTAVE_FIRST).toBeLessThan(10); // 7.25 m
+    expect(GROUND_WAVELENGTH_M / GROUND_LACUNARITY ** (RELIEF_OCTAVE_FIRST - 1)).toBeGreaterThanOrEqual(10); // 14.7 m
+    expect(FRAGMENT).toContain(`const int RELIEF_OCTAVE_FIRST = ${RELIEF_OCTAVE_FIRST};`);
+    expect(FRAGMENT).toContain('if (uGroundRelief > 0.0 && o >= RELIEF_OCTAVE_FIRST) {');
+    // none live at a 4 m pixel (the 7.25 m octave is under two pixels); the spec said 2 m, where it is live at weight 0.9
+    expect(reliefOctaveWeights(4)).toHaveLength(0);
+    expect(reliefOctaveWeights(2)).toHaveLength(1);
+    expect(reliefOctaveWeights(0.001)).toHaveLength(GROUND_OCTAVES_MAX - RELIEF_OCTAVE_FIRST); // all nine at 1 mm
+    expect(reliefOctaveWeights(0.001).every((x) => x === 1)).toBe(true);
+    expect(reliefOctaveWeights(100)).toHaveLength(0);
   });
 
   it('takes the footprint from the screen derivative of the filtered ground point, before the first branch that differs between pixels', () => {
@@ -768,10 +868,16 @@ describe('the ground texture per output pixel', () => {
     expect(FRAGMENT).not.toContain('fbm(');
     expect(FRAGMENT).not.toContain('fbm(world / 250.0)');
     expect(FRAGMENT).toContain('float w = smoothstep(2.0 * fp, 4.0 * fp, l);'); // the octave's weight, as groundOctaveWeights
-    expect(FRAGMENT).toContain('dev += a * w * (v.x - 0.5);');
+    expect(FRAGMENT).toContain('dev += a * w * (vnoise(p, o < 4 ? 0.0 : 512.0) - 0.5);');
     expect(FRAGMENT).toContain('smoothstep(0.5, 0.72, cloudNoise(world / 4000.0 + 17.0))');
-    expect(FRAGMENT).toContain('for (int i = 0; i < 4; i++) { sum += a * vnoiseD(p, 0.0).x;');
+    expect(FRAGMENT).toContain('for (int i = 0; i < 4; i++) { sum += a * vnoise(p, 0.0);');
     expect(FRAGMENT).toContain('float a = 0.5 / 0.9375;');
+  });
+
+  it('has no value-noise slope: vnoiseD and the all-octave relief are gone', () => {
+    expect(FRAGMENT).not.toContain('vnoiseD');
+    expect(FRAGMENT).not.toContain('v.yz');
+    expect(readFileSync(join(__dirname, 'lightCards.ts'), 'utf8')).not.toContain('vnoiseD');
   });
 
   it('does not bake the texture', () => {

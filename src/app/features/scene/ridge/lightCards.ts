@@ -159,6 +159,16 @@ export const GROUND_WAVELENGTH_M = 250;
 export const GROUND_LACUNARITY = 2.03;
 export const GROUND_OCTAVES_MAX = 14;
 export const RELIEF_GAIN = 0.8;
+/** The tilt reads only octaves of a wavelength under this (m): the bake's own finest content is 10.7 m, so ground it carries is not tilted again. */
+export const RELIEF_WAVELENGTH_MAX_M = 10;
+/** The first octave the tilt reads: the first o whose wavelength 250 / 2.03^o is under RELIEF_WAVELENGTH_MAX_M (o = 5, 7.25 m). */
+export const RELIEF_OCTAVE_FIRST = (() => {
+  let o = 0;
+  while (GROUND_WAVELENGTH_M / GROUND_LACUNARITY ** o >= RELIEF_WAVELENGTH_MAX_M) o += 1;
+  return o;
+})();
+/** The albedo lattice's offset (cells of the first octave): off every lattice line of every octave, so the bake centre's cell is an ordinary one. */
+export const LATTICE_OFFSET = [3.325, 7.578] as const;
 
 /**
  * The weights of the ground noise's live octaves for a pixel whose footprint on the ground is `fp` metres: octave o (wavelength 250 / 2.03^o) weighs
@@ -174,6 +184,11 @@ export function groundOctaveWeights(fp: number): number[] {
     out.push(w);
   }
   return out;
+}
+
+/** The weights of the octaves the tilt reads (RELIEF_OCTAVE_FIRST on), for a pixel footprint `fp`: the clamp's own weights, the first octaves dropped. The shader's relief loop is this. */
+export function reliefOctaveWeights(fp: number): number[] {
+  return groundOctaveWeights(fp).slice(RELIEF_OCTAVE_FIRST);
 }
 
 const RAD = Math.PI / 180;
@@ -432,6 +447,9 @@ const float DIST_MAX = ${glsl(2 ** DIST_BITS - 1)};
 const float GROUND_L0 = ${glsl(GROUND_WAVELENGTH_M)};
 const float GROUND_LAC = ${glsl(GROUND_LACUNARITY)};
 const float RELIEF_GAIN = ${glsl(RELIEF_GAIN)};
+const int RELIEF_OCTAVE_FIRST = ${RELIEF_OCTAVE_FIRST};
+const vec2 LATTICE_OFFSET = vec2(${LATTICE_OFFSET.map(glsl).join(', ')});
+const mat2 RELIEF_ROT = mat2(0.8, 0.6, -0.6, 0.8); // R = (0.8, -0.6; 0.6, 0.8)
 ${[0, 1, 2]
   .map((i) => `const vec3 IN_R${i} = vec3(${ACES_IN[i].map(glsl).join(', ')});`)
   .join('\n')}
@@ -514,34 +532,64 @@ float hash2(vec2 p) {
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }
-// Value noise and its derivative with respect to p (the smoothstep interpolant differentiated, as in Quilez's derivative noise). wrap > 0 wraps the lattice
-// cell so hash2 keeps its precision at the fine octaves (a repeat of wrap cells of the octave's own wavelength).
-vec3 vnoiseD(vec2 p, float wrap) {
+// Value noise. wrap > 0 wraps each lattice corner (not the cell alone: the far corner of the last cell is the first cell's near corner, no seam) so hash2 keeps its
+// precision at the fine octaves (a repeat of wrap cells of the octave's own wavelength).
+float vnoise(vec2 p, float wrap) {
   vec2 i = floor(p);
   vec2 f = fract(p);
-  if (wrap > 0.0) i = mod(i, wrap);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  vec2 du = 6.0 * f * (1.0 - f);
-  float a = hash2(i);
-  float b = hash2(i + vec2(1.0, 0.0));
-  float c = hash2(i + vec2(0.0, 1.0));
-  float d = hash2(i + vec2(1.0, 1.0));
-  float k = a - b - c + d;
-  return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * vec2(b - a + k * u.y, c - a + k * u.x));
+  vec2 c0 = i;
+  vec2 c1 = i + 1.0;
+  if (wrap > 0.0) { c0 = mod(c0, wrap); c1 = mod(c1, wrap); }
+  float a = hash2(c0);
+  float b = hash2(vec2(c1.x, c0.y));
+  float c = hash2(vec2(c0.x, c1.y));
+  float d = hash2(c1);
+  return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+}
+// 2D gradient noise (Perlin 2002) and its derivative, the quintic fade so the slope is continuous across lattice lines (Quilez, gradient noise derivatives): xyz is the value
+// and the slope with respect to p. The corner gradient is the unit vector at angle 2 pi hash2(corner); wrap as vnoise.
+vec3 gnoiseD(vec2 p, float wrap) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
+  vec2 c0 = i;
+  vec2 c1 = i + 1.0;
+  if (wrap > 0.0) { c0 = mod(c0, wrap); c1 = mod(c1, wrap); }
+  float h00 = 6.28318530718 * hash2(c0);
+  float h10 = 6.28318530718 * hash2(vec2(c1.x, c0.y));
+  float h01 = 6.28318530718 * hash2(vec2(c0.x, c1.y));
+  float h11 = 6.28318530718 * hash2(c1);
+  vec2 ga = vec2(cos(h00), sin(h00));
+  vec2 gb = vec2(cos(h10), sin(h10));
+  vec2 gc = vec2(cos(h01), sin(h01));
+  vec2 gd = vec2(cos(h11), sin(h11));
+  float va = dot(ga, f);
+  float vb = dot(gb, f - vec2(1.0, 0.0));
+  float vc = dot(gc, f - vec2(0.0, 1.0));
+  float vd = dot(gd, f - vec2(1.0, 1.0));
+  float k = va - vb - vc + vd;
+  vec2 gk = ga - gb - gc + gd;
+  return vec3(va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k,
+              ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * gk + du * (u.yx * k + vec2(vb - va, vc - va)));
 }
 // The cloud shadows' four octaves of the same noise.
 float cloudNoise(vec2 p) {
   float a = 0.5;
   float sum = 0.0;
-  for (int i = 0; i < 4; i++) { sum += a * vnoiseD(p, 0.0).x; p *= GROUND_LAC; a *= 0.5; }
+  for (int i = 0; i < 4; i++) { sum += a * vnoise(p, 0.0); p *= GROUND_LAC; a *= 0.5; }
   return sum / 0.9375;
 }
 // The ground's texture at a ground point (metres east and north) seen by a pixel whose footprint there is fp metres (lightCards.ts groundOctaveWeights): octaves of value
-// noise from 250 m down, each weighed out as its period shrinks to four pixels. x is the albedo factor (a zero-mean deviation, so a lost octave never darkens the
-// ground), yz the slope of the noise's height in world axes (east, north): the noise gradient per octave, gain RELIEF_GAIN^o, times groundRelief.
+// noise from 250 m down on a lattice off the origin, each weighed out as its period shrinks to four pixels. x is the albedo factor (a zero-mean deviation, so a lost
+// octave never darkens the ground), yz the slope of the tilt in world axes (east, north): gradient noise over the octaves under RELIEF_WAVELENGTH_MAX_M only (the bake
+// carries the longer ones), each octave's domain rotated once more than the last so no two share lattice lines, gain RELIEF_GAIN per octave, times groundRelief.
 vec3 groundDetail(vec2 world, float fp) {
   fp = max(fp, 1e-4);
-  vec2 p = world / GROUND_L0;
+  vec2 p = world / GROUND_L0 + LATTICE_OFFSET;
+  vec2 pr = world / GROUND_L0;
+  mat2 rot = RELIEF_ROT;
   float l = GROUND_L0;
   float a = 0.5 / 0.9375;
   float rg = 1.0;
@@ -550,13 +598,17 @@ vec3 groundDetail(vec2 world, float fp) {
   for (int o = 0; o < ${GROUND_OCTAVES_MAX}; o++) {
     float w = smoothstep(2.0 * fp, 4.0 * fp, l);
     if (w <= 0.0) break;
-    vec3 v = vnoiseD(p, o < 4 ? 0.0 : 512.0);
-    dev += a * w * (v.x - 0.5);
-    if (uGroundRelief > 0.0) g += rg * w * v.yz;
+    dev += a * w * (vnoise(p, o < 4 ? 0.0 : 512.0) - 0.5);
+    if (uGroundRelief > 0.0 && o >= RELIEF_OCTAVE_FIRST) {
+      vec3 n = gnoiseD(rot * pr + vec2(5.31, 8.77) * float(o), 512.0);
+      g += rg * w * (n.yz * rot);
+      rg *= RELIEF_GAIN;
+      rot = RELIEF_ROT * rot;
+    }
     p *= GROUND_LAC;
+    pr *= GROUND_LAC;
     l /= GROUND_LAC;
     a *= 0.5;
-    rg *= RELIEF_GAIN;
   }
   return vec3(uGround.x > 0.0 ? max(1.0 + uGround.x * 2.0 * dev, 0.0) : 1.0, uGroundRelief * g);
 }
