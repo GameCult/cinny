@@ -35,10 +35,8 @@ MUTANTS = {        # name -> (text in ridge.py or export.py, replacement)
  'near: the cap to the silhouette of the terrain at the clip is dropped': ("an = np.minimum(an, a[0][None, :])", "an = an"),
  'near: rows under the clip are flagged wall': ("Wl[i, :, x] = hit & (idx == 0); Nr[i, :, x] = hit & (kp < kn)", "Wl[i, :, x] = hit & ((idx == 0) | (kp < kn)); Nr[i, :, x] = hit & (kp < kn)"),
  'near: the march starts at 20 m': ("NEAR_START_M = 1.0 ", "NEAR_START_M = 20.0 "),
- 'erosion cut / near: the heights are stored float32': ("np.gradient(d)[:, None]), np.float64); a, h = prefilter", "np.gradient(d)[:, None]), np.float32); a, h = prefilter"),
- 'near: the place prefilter is not applied': ("    return d, prefilter(d, h, sigma_m)
-", "    return d, prefilter(d, h, 0.0)
-"),
+ 'erosion cut / near: the heights are stored float32': ("np.gradient(d)[:, None]), np.float64)\n    return d, prefilter", "np.gradient(d)[:, None]), np.float32)\n    return d, prefilter"),
+ 'near: the place prefilter is not applied': ("    return d, prefilter(d, h, sigma_m)\n", "    return d, prefilter(d, h, 0.0)\n"),
  'near: the far normals are computed over the joined march (not apart)': ("nn, nf = normals(dn, hn), normals(d, h)", "nj_ = normals(np.concatenate([dn, d]), np.concatenate([hn, h])); nn, nf = tuple(x[:len(dn)] for x in nj_), tuple(x[len(dn):] for x in nj_)"),
  'near: cards accepts a march that starts at the clip': ("if d[0] >= NEAR_CLIP_M: raise Refusal", "if False: raise Refusal"),
  'pack: near pixels count as solid terrain': ("solid = (al >= 0.5) & ~wl & ~nr;", "solid = (al >= 0.5) & ~wl;"),
