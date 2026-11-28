@@ -5,8 +5,8 @@
 // "Fast and gorgeous erosion filter", March 2026; MPL-2.0), as transcribed to burstable C# in
 // lpmitchell/AdvancedTerrainErosion (MPL-2.0). Modified by GameCult: planar use only, run scale-free
 // (positions and heights in units of the cell, slopes dimensionless), only the height delta is output,
-// and each octave is weighted by the footprint of the sample (a band limit: no octave at or above
-// the Nyquist wavelength of the march step contributes). The stripe primitive is CultMath's
+// and each octave is weighted by the footprint of the sample (a band limit: no octave under twelve
+// march steps per wavelength contributes). The stripe primitive is CultMath's
 // math.phacelle; it is called here, never ported.
 
 using CultMath;
@@ -28,10 +28,15 @@ public static class ErosionFilter
     /// <summary>Wavelength in metres of the stripes of octave o: cell c_o = cell_m / 2^o, stripes c_o / CellScale.</summary>
     public static float Wavelength(float cellM, int octave) => cellM / MathF.Pow(Lacunarity, octave) / CellScale;
 
-    /// <summary>1 at six samples per wavelength, 0 at four (so nothing at or above Nyquist, two samples, contributes), smooth between.</summary>
+    // The band limit is set by what the cards draw, not by Nyquist: the baker shades from the finite-difference normal of each march sample and interpolates it between the two samples a pixel row falls between.
+    // An octave sampled at fewer than twelve steps per wavelength swings that normal from sample to sample, and the pixel row picks a different mix in every column: dark 3-4 px teeth along the gully (Grand Canyon, 16 m / 160 m, far step 10 m: octaves 1 and 2 at 114 and 57 m;
+    // steps of 5 and 2.5 m left them, a 12 step limit cleared them, 8 did not).
+    public const float ZeroSteps = 12f, FullSteps = 18f;
+
+    /// <summary>1 at eighteen samples per wavelength, 0 at twelve (so no octave the cards would alias contributes), smooth between.</summary>
     public static float Weight(float cellM, int octave, float footprintM)
     {
-        var t = Math.Clamp((Wavelength(cellM, octave) - 4f * footprintM) / (2f * footprintM), 0f, 1f);
+        var t = Math.Clamp((Wavelength(cellM, octave) - ZeroSteps * footprintM) / ((FullSteps - ZeroSteps) * footprintM), 0f, 1f);
         return t * t * (3f - 2f * t);
     }
 

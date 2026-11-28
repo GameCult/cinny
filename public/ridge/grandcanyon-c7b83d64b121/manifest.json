@@ -1,0 +1,1899 @@
+{
+ "schema": 4,
+ "baker_version": 10,
+ "bake_id": "c7b83d64b121",
+ "place": {
+  "id": "grandcanyon",
+  "name": "Grand Canyon from Unkar and Cardenas",
+  "lat": 36.0817,
+  "lon": -111.8551,
+  "altitude_km": 0.9219952093479138,
+  "eye_m": 923.5952093479139,
+  "tz": "America/Phoenix"
+ },
+ "view": {
+  "look_az_deg": 290,
+  "plane_h": 600,
+  "px_per_deg_h": 17.77777777777778,
+  "px_per_deg_v": 15.369757633738516,
+  "exaggeration": 0.8645488668977914,
+  "horizon_row": 449.99999999999994,
+  "sky_row": 24.0,
+  "near_row": 396.0,
+  "ring_w": 6400,
+  "tile_w": 200,
+  "tiles": 32,
+  "apron": 3
+ },
+ "curvature": {
+  "r_earth_m": 6371000.0,
+  "k_ref": 0.13
+ },
+ "encoding": {
+  "log_d_min": 0.0,
+  "log_d_max": 10.311075261778127,
+  "h_min_m": 726.1,
+  "h_max_m": 2705.1,
+  "normal": "rt8-up-walls"
+ },
+ "material": {
+  "base": [
+   0.62,
+   0.52,
+   0.4
+  ],
+  "ramps": [
+   {
+    "from_m": 1000,
+    "to_m": 1080,
+    "colour": [
+     0.55,
+     0.3,
+     0.2
+    ]
+   },
+   {
+    "from_m": 1150,
+    "to_m": 1300,
+    "colour": [
+     0.72,
+     0.38,
+     0.22
+    ]
+   },
+   {
+    "from_m": 1300,
+    "to_m": 1350,
+    "colour": [
+     0.45,
+     0.33,
+     0.25
+    ]
+   },
+   {
+    "from_m": 1400,
+    "to_m": 1450,
+    "colour": [
+     0.5,
+     0.52,
+     0.42
+    ]
+   },
+   {
+    "from_m": 1550,
+    "to_m": 1600,
+    "colour": [
+     0.62,
+     0.48,
+     0.42
+    ]
+   },
+   {
+    "from_m": 1800,
+    "to_m": 1850,
+    "colour": [
+     0.52,
+     0.24,
+     0.18
+    ]
+   },
+   {
+    "from_m": 2050,
+    "to_m": 2070,
+    "colour": [
+     0.85,
+     0.76,
+     0.58
+    ]
+   },
+   {
+    "from_m": 2150,
+    "to_m": 2170,
+    "colour": [
+     0.72,
+     0.68,
+     0.58
+    ]
+   },
+   {
+    "from_m": 2300,
+    "to_m": 2400,
+    "colour": [
+     0.3,
+     0.38,
+     0.24
+    ]
+   }
+  ],
+  "steep": null,
+  "snow": null
+ },
+ "erosion": {
+  "amplitude_m": 16.0,
+  "cell_m": 160.0,
+  "octaves": 6,
+  "gully_weight": 0.5,
+  "detail": 1.5,
+  "fade_low_m": 1086.9,
+  "fade_high_m": 2465.5
+ },
+ "camera": {
+  "r_max_m": 95.8,
+  "r_max_forward_m": 198.4
+ },
+ "cards": [
+  {
+   "near_m": null,
+   "far_m": 12751.159023271874
+  },
+  {
+   "near_m": 12751.159023271874,
+   "far_m": 19206.886520997054
+  },
+  {
+   "near_m": 19206.886520997054,
+   "far_m": 28931.05553441678
+  },
+  {
+   "near_m": 28931.05553441678,
+   "far_m": null
+  }
+ ],
+ "tiles": [
+  [
+   {
+    "top": 328,
+    "h": 272,
+    "distance_m": 1596.8994140625,
+    "surface": {
+     "file": "card-0-t00-surface.webp",
+     "bytes": 31746
+    },
+    "geometry": {
+     "file": "card-0-t00-geometry.webp",
+     "bytes": 43414
+    }
+   },
+   {
+    "top": 384,
+    "h": 216,
+    "distance_m": 12099.1943359375,
+    "surface": {
+     "file": "card-1-t00-surface.webp",
+     "bytes": 2500
+    },
+    "geometry": {
+     "file": "card-1-t00-geometry.webp",
+     "bytes": 2728
+    }
+   },
+   {
+    "top": 409,
+    "h": 191,
+    "distance_m": 19669.388671875,
+    "surface": {
+     "file": "card-2-t00-surface.webp",
+     "bytes": 6916
+    },
+    "geometry": {
+     "file": "card-2-t00-geometry.webp",
+     "bytes": 8238
+    }
+   },
+   {
+    "top": 422,
+    "h": 178,
+    "distance_m": 28585.32421875,
+    "surface": {
+     "file": "card-3-t00-surface.webp",
+     "bytes": 824
+    },
+    "geometry": {
+     "file": "card-3-t00-geometry.webp",
+     "bytes": 642
+    }
+   }
+  ],
+  [
+   {
+    "top": 336,
+    "h": 264,
+    "distance_m": 1560.000244140625,
+    "surface": {
+     "file": "card-0-t01-surface.webp",
+     "bytes": 35182
+    },
+    "geometry": {
+     "file": "card-0-t01-geometry.webp",
+     "bytes": 47274
+    }
+   },
+   {
+    "top": 376,
+    "h": 224,
+    "distance_m": 13094.318359375,
+    "surface": {
+     "file": "card-1-t01-surface.webp",
+     "bytes": 9406
+    },
+    "geometry": {
+     "file": "card-1-t01-geometry.webp",
+     "bytes": 10662
+    }
+   },
+   {
+    "top": 406,
+    "h": 194,
+    "distance_m": 18310.037109375,
+    "surface": {
+     "file": "card-2-t01-surface.webp",
+     "bytes": 814
+    },
+    "geometry": {
+     "file": "card-2-t01-geometry.webp",
+     "bytes": 662
+    }
+   },
+   {
+    "top": 423,
+    "h": 177,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t01-surface.webp",
+     "bytes": 280
+    },
+    "geometry": {
+     "file": "card-3-t01-geometry.webp",
+     "bytes": 46
+    }
+   }
+  ],
+  [
+   {
+    "top": 351,
+    "h": 249,
+    "distance_m": 2497.7197265625,
+    "surface": {
+     "file": "card-0-t02-surface.webp",
+     "bytes": 33206
+    },
+    "geometry": {
+     "file": "card-0-t02-geometry.webp",
+     "bytes": 43976
+    }
+   },
+   {
+    "top": 381,
+    "h": 219,
+    "distance_m": 16192.642578125,
+    "surface": {
+     "file": "card-1-t02-surface.webp",
+     "bytes": 596
+    },
+    "geometry": {
+     "file": "card-1-t02-geometry.webp",
+     "bytes": 264
+    }
+   },
+   {
+    "top": 406,
+    "h": 194,
+    "distance_m": 17963.62890625,
+    "surface": {
+     "file": "card-2-t02-surface.webp",
+     "bytes": 466
+    },
+    "geometry": {
+     "file": "card-2-t02-geometry.webp",
+     "bytes": 142
+    }
+   },
+   {
+    "top": 423,
+    "h": 177,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t02-surface.webp",
+     "bytes": 354
+    },
+    "geometry": {
+     "file": "card-3-t02-geometry.webp",
+     "bytes": 46
+    }
+   }
+  ],
+  [
+   {
+    "top": 347,
+    "h": 253,
+    "distance_m": 5065.61328125,
+    "surface": {
+     "file": "card-0-t03-surface.webp",
+     "bytes": 33678
+    },
+    "geometry": {
+     "file": "card-0-t03-geometry.webp",
+     "bytes": 43264
+    }
+   },
+   {
+    "top": 384,
+    "h": 216,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t03-surface.webp",
+     "bytes": 358
+    },
+    "geometry": {
+     "file": "card-1-t03-geometry.webp",
+     "bytes": 72
+    }
+   },
+   {
+    "top": 409,
+    "h": 191,
+    "distance_m": 18162.3671875,
+    "surface": {
+     "file": "card-2-t03-surface.webp",
+     "bytes": 1770
+    },
+    "geometry": {
+     "file": "card-2-t03-geometry.webp",
+     "bytes": 1898
+    }
+   },
+   {
+    "top": 423,
+    "h": 177,
+    "distance_m": 27208.23828125,
+    "surface": {
+     "file": "card-3-t03-surface.webp",
+     "bytes": 444
+    },
+    "geometry": {
+     "file": "card-3-t03-geometry.webp",
+     "bytes": 154
+    }
+   }
+  ],
+  [
+   {
+    "top": 323,
+    "h": 277,
+    "distance_m": 5314.6640625,
+    "surface": {
+     "file": "card-0-t04-surface.webp",
+     "bytes": 27972
+    },
+    "geometry": {
+     "file": "card-0-t04-geometry.webp",
+     "bytes": 36894
+    }
+   },
+   {
+    "top": 386,
+    "h": 214,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t04-surface.webp",
+     "bytes": 418
+    },
+    "geometry": {
+     "file": "card-1-t04-geometry.webp",
+     "bytes": 72
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 18658.619140625,
+    "surface": {
+     "file": "card-2-t04-surface.webp",
+     "bytes": 5188
+    },
+    "geometry": {
+     "file": "card-2-t04-geometry.webp",
+     "bytes": 6146
+    }
+   },
+   {
+    "top": 427,
+    "h": 173,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t04-surface.webp",
+     "bytes": 444
+    },
+    "geometry": {
+     "file": "card-3-t04-geometry.webp",
+     "bytes": 120
+    }
+   }
+  ],
+  [
+   {
+    "top": 293,
+    "h": 307,
+    "distance_m": 6085.98095703125,
+    "surface": {
+     "file": "card-0-t05-surface.webp",
+     "bytes": 25222
+    },
+    "geometry": {
+     "file": "card-0-t05-geometry.webp",
+     "bytes": 38136
+    }
+   },
+   {
+    "top": 389,
+    "h": 211,
+    "distance_m": 11952.384765625,
+    "surface": {
+     "file": "card-1-t05-surface.webp",
+     "bytes": 542
+    },
+    "geometry": {
+     "file": "card-1-t05-geometry.webp",
+     "bytes": 266
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 19777.490234375,
+    "surface": {
+     "file": "card-2-t05-surface.webp",
+     "bytes": 856
+    },
+    "geometry": {
+     "file": "card-2-t05-geometry.webp",
+     "bytes": 630
+    }
+   },
+   {
+    "top": 428,
+    "h": 172,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t05-surface.webp",
+     "bytes": 484
+    },
+    "geometry": {
+     "file": "card-3-t05-geometry.webp",
+     "bytes": 214
+    }
+   }
+  ],
+  [
+   {
+    "top": 236,
+    "h": 364,
+    "distance_m": 4601.60400390625,
+    "surface": {
+     "file": "card-0-t06-surface.webp",
+     "bytes": 21576
+    },
+    "geometry": {
+     "file": "card-0-t06-geometry.webp",
+     "bytes": 32796
+    }
+   },
+   {
+    "top": 393,
+    "h": 207,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t06-surface.webp",
+     "bytes": 524
+    },
+    "geometry": {
+     "file": "card-1-t06-geometry.webp",
+     "bytes": 128
+    }
+   },
+   {
+    "top": 418,
+    "h": 182,
+    "distance_m": 17963.62890625,
+    "surface": {
+     "file": "card-2-t06-surface.webp",
+     "bytes": 426
+    },
+    "geometry": {
+     "file": "card-2-t06-geometry.webp",
+     "bytes": 70
+    }
+   },
+   {
+    "top": 429,
+    "h": 171,
+    "distance_m": 27196.642578125,
+    "surface": {
+     "file": "card-3-t06-surface.webp",
+     "bytes": 498
+    },
+    "geometry": {
+     "file": "card-3-t06-geometry.webp",
+     "bytes": 310
+    }
+   }
+  ],
+  [
+   {
+    "top": 166,
+    "h": 434,
+    "distance_m": 555.89453125,
+    "surface": {
+     "file": "card-0-t07-surface.webp",
+     "bytes": 13256
+    },
+    "geometry": {
+     "file": "card-0-t07-geometry.webp",
+     "bytes": 28806
+    }
+   },
+   {
+    "top": 398,
+    "h": 202,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t07-surface.webp",
+     "bytes": 494
+    },
+    "geometry": {
+     "file": "card-1-t07-geometry.webp",
+     "bytes": 156
+    }
+   },
+   {
+    "top": 420,
+    "h": 180,
+    "distance_m": 18163.6328125,
+    "surface": {
+     "file": "card-2-t07-surface.webp",
+     "bytes": 1378
+    },
+    "geometry": {
+     "file": "card-2-t07-geometry.webp",
+     "bytes": 1448
+    }
+   },
+   {
+    "top": 432,
+    "h": 168,
+    "distance_m": 27099.83984375,
+    "surface": {
+     "file": "card-3-t07-surface.webp",
+     "bytes": 446
+    },
+    "geometry": {
+     "file": "card-3-t07-geometry.webp",
+     "bytes": 204
+    }
+   }
+  ],
+  [
+   {
+    "top": 58,
+    "h": 542,
+    "distance_m": 578.664306640625,
+    "surface": {
+     "file": "card-0-t08-surface.webp",
+     "bytes": 17026
+    },
+    "geometry": {
+     "file": "card-0-t08-geometry.webp",
+     "bytes": 30088
+    }
+   },
+   {
+    "top": 393,
+    "h": 207,
+    "distance_m": 12042.533203125,
+    "surface": {
+     "file": "card-1-t08-surface.webp",
+     "bytes": 504
+    },
+    "geometry": {
+     "file": "card-1-t08-geometry.webp",
+     "bytes": 202
+    }
+   },
+   {
+    "top": 419,
+    "h": 181,
+    "distance_m": 18263.62890625,
+    "surface": {
+     "file": "card-2-t08-surface.webp",
+     "bytes": 3562
+    },
+    "geometry": {
+     "file": "card-2-t08-geometry.webp",
+     "bytes": 4126
+    }
+   },
+   {
+    "top": 431,
+    "h": 169,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t08-surface.webp",
+     "bytes": 376
+    },
+    "geometry": {
+     "file": "card-3-t08-geometry.webp",
+     "bytes": 46
+    }
+   }
+  ],
+  [
+   {
+    "top": 24,
+    "h": 576,
+    "distance_m": 525.1173095703125,
+    "surface": {
+     "file": "card-0-t09-surface.webp",
+     "bytes": 13220
+    },
+    "geometry": {
+     "file": "card-0-t09-geometry.webp",
+     "bytes": 29234
+    }
+   },
+   {
+    "top": 390,
+    "h": 210,
+    "distance_m": 12126.443359375,
+    "surface": {
+     "file": "card-1-t09-surface.webp",
+     "bytes": 464
+    },
+    "geometry": {
+     "file": "card-1-t09-geometry.webp",
+     "bytes": 202
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 18103.138671875,
+    "surface": {
+     "file": "card-2-t09-surface.webp",
+     "bytes": 1484
+    },
+    "geometry": {
+     "file": "card-2-t09-geometry.webp",
+     "bytes": 1550
+    }
+   },
+   {
+    "top": 430,
+    "h": 170,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t09-surface.webp",
+     "bytes": 382
+    },
+    "geometry": {
+     "file": "card-3-t09-geometry.webp",
+     "bytes": 46
+    }
+   }
+  ],
+  [
+   {
+    "top": 24,
+    "h": 576,
+    "distance_m": 583.576416015625,
+    "surface": {
+     "file": "card-0-t10-surface.webp",
+     "bytes": 14838
+    },
+    "geometry": {
+     "file": "card-0-t10-geometry.webp",
+     "bytes": 25740
+    }
+   },
+   {
+    "top": 387,
+    "h": 213,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t10-surface.webp",
+     "bytes": 402
+    },
+    "geometry": {
+     "file": "card-1-t10-geometry.webp",
+     "bytes": 144
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 18528.98046875,
+    "surface": {
+     "file": "card-2-t10-surface.webp",
+     "bytes": 4472
+    },
+    "geometry": {
+     "file": "card-2-t10-geometry.webp",
+     "bytes": 5016
+    }
+   },
+   {
+    "top": 428,
+    "h": 172,
+    "distance_m": 27391.630859375,
+    "surface": {
+     "file": "card-3-t10-surface.webp",
+     "bytes": 514
+    },
+    "geometry": {
+     "file": "card-3-t10-geometry.webp",
+     "bytes": 362
+    }
+   }
+  ],
+  [
+   {
+    "top": 42,
+    "h": 558,
+    "distance_m": 620.7261962890625,
+    "surface": {
+     "file": "card-0-t11-surface.webp",
+     "bytes": 21500
+    },
+    "geometry": {
+     "file": "card-0-t11-geometry.webp",
+     "bytes": 28816
+    }
+   },
+   {
+    "top": 368,
+    "h": 232,
+    "distance_m": 12093.4140625,
+    "surface": {
+     "file": "card-1-t11-surface.webp",
+     "bytes": 884
+    },
+    "geometry": {
+     "file": "card-1-t11-geometry.webp",
+     "bytes": 742
+    }
+   },
+   {
+    "top": 408,
+    "h": 192,
+    "distance_m": 18732.916015625,
+    "surface": {
+     "file": "card-2-t11-surface.webp",
+     "bytes": 1762
+    },
+    "geometry": {
+     "file": "card-2-t11-geometry.webp",
+     "bytes": 1884
+    }
+   },
+   {
+    "top": 411,
+    "h": 189,
+    "distance_m": 27481.98046875,
+    "surface": {
+     "file": "card-3-t11-surface.webp",
+     "bytes": 1554
+    },
+    "geometry": {
+     "file": "card-3-t11-geometry.webp",
+     "bytes": 1560
+    }
+   }
+  ],
+  [
+   {
+    "top": 77,
+    "h": 523,
+    "distance_m": 730.9415893554688,
+    "surface": {
+     "file": "card-0-t12-surface.webp",
+     "bytes": 21554
+    },
+    "geometry": {
+     "file": "card-0-t12-geometry.webp",
+     "bytes": 26852
+    }
+   },
+   {
+    "top": 365,
+    "h": 235,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t12-surface.webp",
+     "bytes": 442
+    },
+    "geometry": {
+     "file": "card-1-t12-geometry.webp",
+     "bytes": 84
+    }
+   },
+   {
+    "top": 402,
+    "h": 198,
+    "distance_m": 23378.634765625,
+    "surface": {
+     "file": "card-2-t12-surface.webp",
+     "bytes": 622
+    },
+    "geometry": {
+     "file": "card-2-t12-geometry.webp",
+     "bytes": 488
+    }
+   },
+   {
+    "top": 411,
+    "h": 189,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t12-surface.webp",
+     "bytes": 486
+    },
+    "geometry": {
+     "file": "card-3-t12-geometry.webp",
+     "bytes": 134
+    }
+   }
+  ],
+  [
+   {
+    "top": 58,
+    "h": 542,
+    "distance_m": 765.4090576171875,
+    "surface": {
+     "file": "card-0-t13-surface.webp",
+     "bytes": 22302
+    },
+    "geometry": {
+     "file": "card-0-t13-geometry.webp",
+     "bytes": 26288
+    }
+   },
+   {
+    "top": 366,
+    "h": 234,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t13-surface.webp",
+     "bytes": 438
+    },
+    "geometry": {
+     "file": "card-1-t13-geometry.webp",
+     "bytes": 106
+    }
+   },
+   {
+    "top": 401,
+    "h": 199,
+    "distance_m": 20906.212890625,
+    "surface": {
+     "file": "card-2-t13-surface.webp",
+     "bytes": 670
+    },
+    "geometry": {
+     "file": "card-2-t13-geometry.webp",
+     "bytes": 704
+    }
+   },
+   {
+    "top": 413,
+    "h": 187,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t13-surface.webp",
+     "bytes": 444
+    },
+    "geometry": {
+     "file": "card-3-t13-geometry.webp",
+     "bytes": 72
+    }
+   }
+  ],
+  [
+   {
+    "top": 77,
+    "h": 523,
+    "distance_m": 709.9876098632812,
+    "surface": {
+     "file": "card-0-t14-surface.webp",
+     "bytes": 24650
+    },
+    "geometry": {
+     "file": "card-0-t14-geometry.webp",
+     "bytes": 29436
+    }
+   },
+   {
+    "top": 368,
+    "h": 232,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t14-surface.webp",
+     "bytes": 404
+    },
+    "geometry": {
+     "file": "card-1-t14-geometry.webp",
+     "bytes": 66
+    }
+   },
+   {
+    "top": 398,
+    "h": 202,
+    "distance_m": 20657.328125,
+    "surface": {
+     "file": "card-2-t14-surface.webp",
+     "bytes": 954
+    },
+    "geometry": {
+     "file": "card-2-t14-geometry.webp",
+     "bytes": 1104
+    }
+   },
+   {
+    "top": 413,
+    "h": 187,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t14-surface.webp",
+     "bytes": 440
+    },
+    "geometry": {
+     "file": "card-3-t14-geometry.webp",
+     "bytes": 112
+    }
+   }
+  ],
+  [
+   {
+    "top": 111,
+    "h": 489,
+    "distance_m": 668.7862548828125,
+    "surface": {
+     "file": "card-0-t15-surface.webp",
+     "bytes": 20372
+    },
+    "geometry": {
+     "file": "card-0-t15-geometry.webp",
+     "bytes": 29374
+    }
+   },
+   {
+    "top": 367,
+    "h": 233,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t15-surface.webp",
+     "bytes": 394
+    },
+    "geometry": {
+     "file": "card-1-t15-geometry.webp",
+     "bytes": 60
+    }
+   },
+   {
+    "top": 396,
+    "h": 204,
+    "distance_m": 20008.0234375,
+    "surface": {
+     "file": "card-2-t15-surface.webp",
+     "bytes": 1512
+    },
+    "geometry": {
+     "file": "card-2-t15-geometry.webp",
+     "bytes": 1492
+    }
+   },
+   {
+    "top": 413,
+    "h": 187,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t15-surface.webp",
+     "bytes": 380
+    },
+    "geometry": {
+     "file": "card-3-t15-geometry.webp",
+     "bytes": 48
+    }
+   }
+  ],
+  [
+   {
+    "top": 223,
+    "h": 377,
+    "distance_m": 885.7098388671875,
+    "surface": {
+     "file": "card-0-t16-surface.webp",
+     "bytes": 20598
+    },
+    "geometry": {
+     "file": "card-0-t16-geometry.webp",
+     "bytes": 37112
+    }
+   },
+   {
+    "top": 364,
+    "h": 236,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t16-surface.webp",
+     "bytes": 416
+    },
+    "geometry": {
+     "file": "card-1-t16-geometry.webp",
+     "bytes": 78
+    }
+   },
+   {
+    "top": 392,
+    "h": 208,
+    "distance_m": 19928.30859375,
+    "surface": {
+     "file": "card-2-t16-surface.webp",
+     "bytes": 1072
+    },
+    "geometry": {
+     "file": "card-2-t16-geometry.webp",
+     "bytes": 1336
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t16-surface.webp",
+     "bytes": 444
+    },
+    "geometry": {
+     "file": "card-3-t16-geometry.webp",
+     "bytes": 48
+    }
+   }
+  ],
+  [
+   {
+    "top": 269,
+    "h": 331,
+    "distance_m": 3995.926513671875,
+    "surface": {
+     "file": "card-0-t17-surface.webp",
+     "bytes": 26952
+    },
+    "geometry": {
+     "file": "card-0-t17-geometry.webp",
+     "bytes": 42626
+    }
+   },
+   {
+    "top": 362,
+    "h": 238,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t17-surface.webp",
+     "bytes": 348
+    },
+    "geometry": {
+     "file": "card-1-t17-geometry.webp",
+     "bytes": 70
+    }
+   },
+   {
+    "top": 385,
+    "h": 215,
+    "distance_m": 18092.09375,
+    "surface": {
+     "file": "card-2-t17-surface.webp",
+     "bytes": 548
+    },
+    "geometry": {
+     "file": "card-2-t17-geometry.webp",
+     "bytes": 410
+    }
+   },
+   {
+    "top": 413,
+    "h": 187,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t17-surface.webp",
+     "bytes": 464
+    },
+    "geometry": {
+     "file": "card-3-t17-geometry.webp",
+     "bytes": 62
+    }
+   }
+  ],
+  [
+   {
+    "top": 297,
+    "h": 303,
+    "distance_m": 4331.43994140625,
+    "surface": {
+     "file": "card-0-t18-surface.webp",
+     "bytes": 25092
+    },
+    "geometry": {
+     "file": "card-0-t18-geometry.webp",
+     "bytes": 42136
+    }
+   },
+   {
+    "top": 361,
+    "h": 239,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t18-surface.webp",
+     "bytes": 352
+    },
+    "geometry": {
+     "file": "card-1-t18-geometry.webp",
+     "bytes": 60
+    }
+   },
+   {
+    "top": 385,
+    "h": 215,
+    "distance_m": 17963.62890625,
+    "surface": {
+     "file": "card-2-t18-surface.webp",
+     "bytes": 454
+    },
+    "geometry": {
+     "file": "card-2-t18-geometry.webp",
+     "bytes": 60
+    }
+   },
+   {
+    "top": 413,
+    "h": 187,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t18-surface.webp",
+     "bytes": 452
+    },
+    "geometry": {
+     "file": "card-3-t18-geometry.webp",
+     "bytes": 48
+    }
+   }
+  ],
+  [
+   {
+    "top": 324,
+    "h": 276,
+    "distance_m": 530.0001220703125,
+    "surface": {
+     "file": "card-0-t19-surface.webp",
+     "bytes": 20104
+    },
+    "geometry": {
+     "file": "card-0-t19-geometry.webp",
+     "bytes": 32560
+    }
+   },
+   {
+    "top": 360,
+    "h": 240,
+    "distance_m": 13384.26171875,
+    "surface": {
+     "file": "card-1-t19-surface.webp",
+     "bytes": 3046
+    },
+    "geometry": {
+     "file": "card-1-t19-geometry.webp",
+     "bytes": 3170
+    }
+   },
+   {
+    "top": 386,
+    "h": 214,
+    "distance_m": 17963.62890625,
+    "surface": {
+     "file": "card-2-t19-surface.webp",
+     "bytes": 426
+    },
+    "geometry": {
+     "file": "card-2-t19-geometry.webp",
+     "bytes": 48
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t19-surface.webp",
+     "bytes": 428
+    },
+    "geometry": {
+     "file": "card-3-t19-geometry.webp",
+     "bytes": 48
+    }
+   }
+  ],
+  [
+   {
+    "top": 365,
+    "h": 235,
+    "distance_m": 540.0000610351562,
+    "surface": {
+     "file": "card-0-t20-surface.webp",
+     "bytes": 14450
+    },
+    "geometry": {
+     "file": "card-0-t20-geometry.webp",
+     "bytes": 27888
+    }
+   },
+   {
+    "top": 373,
+    "h": 227,
+    "distance_m": 13668.4462890625,
+    "surface": {
+     "file": "card-1-t20-surface.webp",
+     "bytes": 12064
+    },
+    "geometry": {
+     "file": "card-1-t20-geometry.webp",
+     "bytes": 13478
+    }
+   },
+   {
+    "top": 386,
+    "h": 214,
+    "distance_m": 17963.62890625,
+    "surface": {
+     "file": "card-2-t20-surface.webp",
+     "bytes": 430
+    },
+    "geometry": {
+     "file": "card-2-t20-geometry.webp",
+     "bytes": 94
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t20-surface.webp",
+     "bytes": 402
+    },
+    "geometry": {
+     "file": "card-3-t20-geometry.webp",
+     "bytes": 48
+    }
+   }
+  ],
+  [
+   {
+    "top": 360,
+    "h": 240,
+    "distance_m": 580.0,
+    "surface": {
+     "file": "card-0-t21-surface.webp",
+     "bytes": 17888
+    },
+    "geometry": {
+     "file": "card-0-t21-geometry.webp",
+     "bytes": 30718
+    }
+   },
+   {
+    "top": 377,
+    "h": 223,
+    "distance_m": 14596.23828125,
+    "surface": {
+     "file": "card-1-t21-surface.webp",
+     "bytes": 11138
+    },
+    "geometry": {
+     "file": "card-1-t21-geometry.webp",
+     "bytes": 11626
+    }
+   },
+   {
+    "top": 387,
+    "h": 213,
+    "distance_m": 18267.443359375,
+    "surface": {
+     "file": "card-2-t21-surface.webp",
+     "bytes": 4572
+    },
+    "geometry": {
+     "file": "card-2-t21-geometry.webp",
+     "bytes": 5040
+    }
+   },
+   {
+    "top": 415,
+    "h": 185,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t21-surface.webp",
+     "bytes": 428
+    },
+    "geometry": {
+     "file": "card-3-t21-geometry.webp",
+     "bytes": 62
+    }
+   }
+  ],
+  [
+   {
+    "top": 350,
+    "h": 250,
+    "distance_m": 599.4452514648438,
+    "surface": {
+     "file": "card-0-t22-surface.webp",
+     "bytes": 19488
+    },
+    "geometry": {
+     "file": "card-0-t22-geometry.webp",
+     "bytes": 30440
+    }
+   },
+   {
+    "top": 390,
+    "h": 210,
+    "distance_m": 16049.662109375,
+    "surface": {
+     "file": "card-1-t22-surface.webp",
+     "bytes": 13518
+    },
+    "geometry": {
+     "file": "card-1-t22-geometry.webp",
+     "bytes": 14202
+    }
+   },
+   {
+    "top": 390,
+    "h": 210,
+    "distance_m": 18695.240234375,
+    "surface": {
+     "file": "card-2-t22-surface.webp",
+     "bytes": 7720
+    },
+    "geometry": {
+     "file": "card-2-t22-geometry.webp",
+     "bytes": 8806
+    }
+   },
+   {
+    "top": 414,
+    "h": 186,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t22-surface.webp",
+     "bytes": 418
+    },
+    "geometry": {
+     "file": "card-3-t22-geometry.webp",
+     "bytes": 62
+    }
+   }
+  ],
+  [
+   {
+    "top": 306,
+    "h": 294,
+    "distance_m": 3960.321533203125,
+    "surface": {
+     "file": "card-0-t23-surface.webp",
+     "bytes": 33222
+    },
+    "geometry": {
+     "file": "card-0-t23-geometry.webp",
+     "bytes": 43866
+    }
+   },
+   {
+    "top": 394,
+    "h": 206,
+    "distance_m": 13129.193359375,
+    "surface": {
+     "file": "card-1-t23-surface.webp",
+     "bytes": 8240
+    },
+    "geometry": {
+     "file": "card-1-t23-geometry.webp",
+     "bytes": 8928
+    }
+   },
+   {
+    "top": 394,
+    "h": 206,
+    "distance_m": 19903.80859375,
+    "surface": {
+     "file": "card-2-t23-surface.webp",
+     "bytes": 5572
+    },
+    "geometry": {
+     "file": "card-2-t23-geometry.webp",
+     "bytes": 6204
+    }
+   },
+   {
+    "top": 412,
+    "h": 188,
+    "distance_m": 28180.689453125,
+    "surface": {
+     "file": "card-3-t23-surface.webp",
+     "bytes": 598
+    },
+    "geometry": {
+     "file": "card-3-t23-geometry.webp",
+     "bytes": 254
+    }
+   }
+  ],
+  [
+   {
+    "top": 289,
+    "h": 311,
+    "distance_m": 2581.12939453125,
+    "surface": {
+     "file": "card-0-t24-surface.webp",
+     "bytes": 40218
+    },
+    "geometry": {
+     "file": "card-0-t24-geometry.webp",
+     "bytes": 50350
+    }
+   },
+   {
+    "top": 372,
+    "h": 228,
+    "distance_m": 12130.966796875,
+    "surface": {
+     "file": "card-1-t24-surface.webp",
+     "bytes": 4094
+    },
+    "geometry": {
+     "file": "card-1-t24-geometry.webp",
+     "bytes": 4368
+    }
+   },
+   {
+    "top": 420,
+    "h": 180,
+    "distance_m": 19299.16015625,
+    "surface": {
+     "file": "card-2-t24-surface.webp",
+     "bytes": 2642
+    },
+    "geometry": {
+     "file": "card-2-t24-geometry.webp",
+     "bytes": 2834
+    }
+   },
+   {
+    "top": 425,
+    "h": 175,
+    "distance_m": 28514.39453125,
+    "surface": {
+     "file": "card-3-t24-surface.webp",
+     "bytes": 3376
+    },
+    "geometry": {
+     "file": "card-3-t24-geometry.webp",
+     "bytes": 4008
+    }
+   }
+  ],
+  [
+   {
+    "top": 319,
+    "h": 281,
+    "distance_m": 1982.48876953125,
+    "surface": {
+     "file": "card-0-t25-surface.webp",
+     "bytes": 37744
+    },
+    "geometry": {
+     "file": "card-0-t25-geometry.webp",
+     "bytes": 47054
+    }
+   },
+   {
+    "top": 384,
+    "h": 216,
+    "distance_m": 13209.86328125,
+    "surface": {
+     "file": "card-1-t25-surface.webp",
+     "bytes": 6112
+    },
+    "geometry": {
+     "file": "card-1-t25-geometry.webp",
+     "bytes": 7106
+    }
+   },
+   {
+    "top": 403,
+    "h": 197,
+    "distance_m": 22916.6171875,
+    "surface": {
+     "file": "card-2-t25-surface.webp",
+     "bytes": 2086
+    },
+    "geometry": {
+     "file": "card-2-t25-geometry.webp",
+     "bytes": 2074
+    }
+   },
+   {
+    "top": 409,
+    "h": 191,
+    "distance_m": 28042.0859375,
+    "surface": {
+     "file": "card-3-t25-surface.webp",
+     "bytes": 4294
+    },
+    "geometry": {
+     "file": "card-3-t25-geometry.webp",
+     "bytes": 4926
+    }
+   }
+  ],
+  [
+   {
+    "top": 310,
+    "h": 290,
+    "distance_m": 1960.0003662109375,
+    "surface": {
+     "file": "card-0-t26-surface.webp",
+     "bytes": 42082
+    },
+    "geometry": {
+     "file": "card-0-t26-geometry.webp",
+     "bytes": 52302
+    }
+   },
+   {
+    "top": 339,
+    "h": 261,
+    "distance_m": 12154.103515625,
+    "surface": {
+     "file": "card-1-t26-surface.webp",
+     "bytes": 3104
+    },
+    "geometry": {
+     "file": "card-1-t26-geometry.webp",
+     "bytes": 2940
+    }
+   },
+   {
+    "top": 384,
+    "h": 216,
+    "distance_m": 21654.845703125,
+    "surface": {
+     "file": "card-2-t26-surface.webp",
+     "bytes": 4062
+    },
+    "geometry": {
+     "file": "card-2-t26-geometry.webp",
+     "bytes": 4616
+    }
+   },
+   {
+    "top": 402,
+    "h": 198,
+    "distance_m": 27317.07421875,
+    "surface": {
+     "file": "card-3-t26-surface.webp",
+     "bytes": 532
+    },
+    "geometry": {
+     "file": "card-3-t26-geometry.webp",
+     "bytes": 200
+    }
+   }
+  ],
+  [
+   {
+    "top": 311,
+    "h": 289,
+    "distance_m": 1824.549560546875,
+    "surface": {
+     "file": "card-0-t27-surface.webp",
+     "bytes": 39558
+    },
+    "geometry": {
+     "file": "card-0-t27-geometry.webp",
+     "bytes": 53350
+    }
+   },
+   {
+    "top": 337,
+    "h": 263,
+    "distance_m": 11907.5361328125,
+    "surface": {
+     "file": "card-1-t27-surface.webp",
+     "bytes": 452
+    },
+    "geometry": {
+     "file": "card-1-t27-geometry.webp",
+     "bytes": 152
+    }
+   },
+   {
+    "top": 373,
+    "h": 227,
+    "distance_m": 22518.357421875,
+    "surface": {
+     "file": "card-2-t27-surface.webp",
+     "bytes": 1562
+    },
+    "geometry": {
+     "file": "card-2-t27-geometry.webp",
+     "bytes": 1638
+    }
+   },
+   {
+    "top": 397,
+    "h": 203,
+    "distance_m": 26991.869140625,
+    "surface": {
+     "file": "card-3-t27-surface.webp",
+     "bytes": 436
+    },
+    "geometry": {
+     "file": "card-3-t27-geometry.webp",
+     "bytes": 152
+    }
+   }
+  ],
+  [
+   {
+    "top": 281,
+    "h": 319,
+    "distance_m": 1877.60107421875,
+    "surface": {
+     "file": "card-0-t28-surface.webp",
+     "bytes": 41570
+    },
+    "geometry": {
+     "file": "card-0-t28-geometry.webp",
+     "bytes": 54684
+    }
+   },
+   {
+    "top": 336,
+    "h": 264,
+    "distance_m": 12099.1943359375,
+    "surface": {
+     "file": "card-1-t28-surface.webp",
+     "bytes": 3108
+    },
+    "geometry": {
+     "file": "card-1-t28-geometry.webp",
+     "bytes": 3146
+    }
+   },
+   {
+    "top": 370,
+    "h": 230,
+    "distance_m": 17963.62890625,
+    "surface": {
+     "file": "card-2-t28-surface.webp",
+     "bytes": 418
+    },
+    "geometry": {
+     "file": "card-2-t28-geometry.webp",
+     "bytes": 124
+    }
+   },
+   {
+    "top": 394,
+    "h": 206,
+    "distance_m": 27317.07421875,
+    "surface": {
+     "file": "card-3-t28-surface.webp",
+     "bytes": 568
+    },
+    "geometry": {
+     "file": "card-3-t28-geometry.webp",
+     "bytes": 312
+    }
+   }
+  ],
+  [
+   {
+    "top": 255,
+    "h": 345,
+    "distance_m": 2099.939697265625,
+    "surface": {
+     "file": "card-0-t29-surface.webp",
+     "bytes": 43446
+    },
+    "geometry": {
+     "file": "card-0-t29-geometry.webp",
+     "bytes": 53186
+    }
+   },
+   {
+    "top": 338,
+    "h": 262,
+    "distance_m": 12642.3427734375,
+    "surface": {
+     "file": "card-1-t29-surface.webp",
+     "bytes": 8536
+    },
+    "geometry": {
+     "file": "card-1-t29-geometry.webp",
+     "bytes": 9422
+    }
+   },
+   {
+    "top": 370,
+    "h": 230,
+    "distance_m": 18035.486328125,
+    "surface": {
+     "file": "card-2-t29-surface.webp",
+     "bytes": 874
+    },
+    "geometry": {
+     "file": "card-2-t29-geometry.webp",
+     "bytes": 696
+    }
+   },
+   {
+    "top": 394,
+    "h": 206,
+    "distance_m": 27250.876953125,
+    "surface": {
+     "file": "card-3-t29-surface.webp",
+     "bytes": 1496
+    },
+    "geometry": {
+     "file": "card-3-t29-geometry.webp",
+     "bytes": 1492
+    }
+   }
+  ],
+  [
+   {
+    "top": 292,
+    "h": 308,
+    "distance_m": 1530.0001220703125,
+    "surface": {
+     "file": "card-0-t30-surface.webp",
+     "bytes": 34152
+    },
+    "geometry": {
+     "file": "card-0-t30-geometry.webp",
+     "bytes": 47932
+    }
+   },
+   {
+    "top": 356,
+    "h": 244,
+    "distance_m": 12924.4365234375,
+    "surface": {
+     "file": "card-1-t30-surface.webp",
+     "bytes": 7810
+    },
+    "geometry": {
+     "file": "card-1-t30-geometry.webp",
+     "bytes": 8660
+    }
+   },
+   {
+    "top": 391,
+    "h": 209,
+    "distance_m": 18035.486328125,
+    "surface": {
+     "file": "card-2-t30-surface.webp",
+     "bytes": 1322
+    },
+    "geometry": {
+     "file": "card-2-t30-geometry.webp",
+     "bytes": 1258
+    }
+   },
+   {
+    "top": 399,
+    "h": 201,
+    "distance_m": 27208.23828125,
+    "surface": {
+     "file": "card-3-t30-surface.webp",
+     "bytes": 1654
+    },
+    "geometry": {
+     "file": "card-3-t30-geometry.webp",
+     "bytes": 1716
+    }
+   }
+  ],
+  [
+   {
+    "top": 295,
+    "h": 305,
+    "distance_m": 1488.727294921875,
+    "surface": {
+     "file": "card-0-t31-surface.webp",
+     "bytes": 31248
+    },
+    "geometry": {
+     "file": "card-0-t31-geometry.webp",
+     "bytes": 42388
+    }
+   },
+   {
+    "top": 374,
+    "h": 226,
+    "distance_m": 12541.806640625,
+    "surface": {
+     "file": "card-1-t31-surface.webp",
+     "bytes": 7250
+    },
+    "geometry": {
+     "file": "card-1-t31-geometry.webp",
+     "bytes": 8204
+    }
+   },
+   {
+    "top": 409,
+    "h": 191,
+    "distance_m": 20446.98046875,
+    "surface": {
+     "file": "card-2-t31-surface.webp",
+     "bytes": 5482
+    },
+    "geometry": {
+     "file": "card-2-t31-geometry.webp",
+     "bytes": 6294
+    }
+   },
+   {
+    "top": 410,
+    "h": 190,
+    "distance_m": 28244.158203125,
+    "surface": {
+     "file": "card-3-t31-surface.webp",
+     "bytes": 1370
+    },
+    "geometry": {
+     "file": "card-3-t31-geometry.webp",
+     "bytes": 1372
+    }
+   }
+  ]
+ ],
+ "bytes": 2507874,
+ "attribution": {
+  "credit_line": "Contains modified Copernicus data: DEM \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+  "licence": "Copernicus DEM licence: free, full and open access, with the credit line shown",
+  "dem_source": "Copernicus DEM GLO-30 (30 m)",
+  "url": "https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model"
+ }
+}
