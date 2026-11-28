@@ -106,7 +106,7 @@ def cubic(a, lat_top, lon_left, lat, lon, grad=False):
 EROSION_VERSION = 1                    # bump with any change of the helper's behaviour that its source sha does not show: it is part of rays_key
 EROSION_KNOBS = dict(amplitude_m=0.0, cell_m=240.0, octaves=6, gully_weight=0.5, detail=1.5, fade_low_m=None, fade_high_m=None)
 EROSION_OCTAVES_MAX = 8
-FAR_FLOOR_M = 10.0                     # the far march's step floor: one schedule for every place, erosion on or off
+FAR_FLOOR_M = 2.5                      # the far march's step floor: one schedule for every place, erosion on or off (ruling far-floor-2-5m: the erosion band limit scales with the step, so a finer floor lets the finer gullies in near the clip and shrinks the sawtooth at steep face feet)
 HELPER_DLL = Path(__file__).resolve().parent / 'erosion' / 'out' / 'RidgeErosion.dll'
 CHUNK = 1 << 20                        # points per cubic() call of surface()
 def canon_erosion(e):

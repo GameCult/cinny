@@ -876,23 +876,23 @@ def test_rays_key_follows_erosion():
     finally: ridge.P, ridge.EROSION_VERSION = saved[0], saved[1]; ridge._HV.clear(); ridge._HV.update(saved[2])
 
 def test_far_floor_schedule():
-    """Far step = min(250, max(10, 0.004 d)) from the near clip, one schedule with no mode; no detail flag is left in the baker."""
+    """Far step = min(250, max(2.5, 0.004 d)) from the near clip (ruling far-floor-2-5m), one schedule with no mode; no detail flag is left in the baker."""
     saved = ridge.P; ridge.P = dict(id='s', rmax_km=60)
     try:
-        d = ridge.schedule(); st = np.diff(d); want = np.minimum(250.0, np.maximum(10.0, 0.004 * d[:-1])); assert d[0] == ridge.NEAR_CLIP_M and np.allclose(st, want, rtol=0, atol=1e-9) and ridge.FAR_FLOOR_M == 10.0 and len(d) > len(ridge.schedule(40.0)), (len(d),)
+        d = ridge.schedule(); st = np.diff(d); want = np.minimum(250.0, np.maximum(2.5, 0.004 * d[:-1])); assert d[0] == ridge.NEAR_CLIP_M and np.allclose(st, want, rtol=0, atol=1e-9) and ridge.FAR_FLOOR_M == 2.5 and np.diff(d)[0] == 2.5 and len(d) > len(ridge.schedule(40.0)), (len(d),)
         import inspect; assert 'detail' not in inspect.signature(ridge.schedule).parameters and 'detail' not in inspect.signature(ridge.march).parameters and 'detail' not in inspect.signature(ridge.stage0).parameters
     finally: ridge.P = saved
 
 def test_footprint_is_the_schedule_step():
-    """The F passed per sample equals np.gradient of the march's own schedule, for both marches; the near march's last F is about 0.002 x 500 m (the finer near step, ruling near-step-finer) and the far march's first F is 10 m: the footprint steps up once, at the clip."""
-    p, keys, _ = _plane_place('foot', erosion=dict(EKN), rmax_km=60); saved = ridge.P; calls = []     # 60 km: the far step grows past the 10 m floor, so a constant F is not the schedule step
+    """The F passed per sample equals np.gradient of the march's own schedule, for both marches; the near march's last F is about 0.002 x 500 m (the finer near step, ruling near-step-finer) and the far march's first F is the 2.5 m floor (ruling far-floor-2-5m): the footprint steps up once, at the clip."""
+    p, keys, _ = _plane_place('foot', erosion=dict(EKN), rmax_km=60); saved = ridge.P; calls = []     # 60 km: the far step grows past the 2.5 m floor, so a constant F is not the schedule step
     def fake(E, N, h, gE, gN, F, k): calls.append((np.asarray(E).copy(), np.asarray(F).copy())); return np.zeros(np.shape(h))
     try:
         ridge.P = dict(p, eye_m=1300.0)
         def run(): ridge.march(); _near(0.0)
         _with_helper(fake, run); (Ef, Ff), (En, Fn) = calls; far = np.gradient(ridge.schedule()); near = np.gradient(ridge.near_schedule())
         assert np.array_equal(Ff.reshape(len(far), W), np.broadcast_to(far[:, None], (len(far), W))) and np.array_equal(Fn.reshape(len(near), W), np.broadcast_to(near[:, None], (len(near), W)))
-        assert abs(near[-1] - 0.002 * ridge.NEAR_CLIP_M) < 0.02 and far[0] == 10.0 and far.max() > 100.0, (near[-1], far[0], far.max())
+        assert abs(near[-1] - 0.002 * ridge.NEAR_CLIP_M) < 0.02 and far[0] == 2.5 and far.max() > 100.0, (near[-1], far[0], far.max())
     finally: ridge.P = saved; _drop(keys)
 
 def _ring_max(q): d, h = q['near']; return float(h[d <= ridge.NEAR_START_M].max())

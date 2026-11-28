@@ -122,7 +122,8 @@ MUTANTS = {        # name -> (text in ridge.py or export.py, replacement)
  'erosion cut / erosion: amplitude 0 is not the identity': ("    if k['amplitude_m'] == 0: return None\n", ""),
  'erosion cut / erosion: the fade order is not checked': ("or k['fade_high_m'] <= k['fade_low_m']", "or False"),
  'erosion cut / erosion: unknown knobs are accepted': ("    if bad: raise Refusal(f\"erosion: unknown", "    if False: raise Refusal(f\"erosion: unknown"),
- 'erosion cut / far floor: the old 40 m floor': ("FAR_FLOOR_M = 10.0 ", "FAR_FLOOR_M = 40.0 "),
+ 'erosion cut / far floor: the old 40 m floor': ("FAR_FLOOR_M = 2.5 ", "FAR_FLOOR_M = 40.0 "),
+ 'erosion cut / far floor: the 10 m floor of the face-foot sawtooth': ("FAR_FLOOR_M = 2.5 ", "FAR_FLOOR_M = 10.0 "),
  'rays cache key ignores the eye elevation': ("round(float(P['eye_m']), 3), ", ""),
  'mosaic cache key ignores the tile list': ("sorted(tiles_for(p)), 3600", "3600"),
 }
