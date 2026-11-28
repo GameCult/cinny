@@ -2,10 +2,10 @@
  "schema": 1,
  "default": "vienna",
  "places": {
-  "vienna": "vienna-f50ec31ee950",
-  "fuji": "fuji-8dac36611b90",
-  "matterhorn": "matterhorn-f4fa1ba3556c",
-  "amadablam": "amadablam-fb4b9d3701f8",
-  "grandcanyon": "grandcanyon-dcfa7cc15fdd"
+  "vienna": "vienna-3651e032277c",
+  "fuji": "fuji-303e9f683f06",
+  "matterhorn": "matterhorn-e751df595661",
+  "amadablam": "amadablam-4ec34777a217",
+  "grandcanyon": "grandcanyon-8d8da239d72c"
  }
 }

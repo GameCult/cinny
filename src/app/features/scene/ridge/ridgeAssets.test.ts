@@ -2,7 +2,7 @@
 // TILE_BYTES_MAX, PLACE_BYTES_MAX, RESIDENT_BYTES_MAX). Reads with node fs. The gate reads each tile file's own bytes, not the manifest's claims about
 // them: the WebP container is walked and its stated dimensions (VP8X canvas, VP8 / VP8L frame header) must equal the tile's width (tile_w + 2 apron) and
 // its band height, which the resident budget is computed from; and the bake id is re-derived from the tile bytes as the baker derives it (tile-major, then
-// card, colour then geometry), so any corruption of a tile, same length or not, fails. No pixel decoder is in the tree; the baker's own check decodes pixels.
+// card, surface then geometry), so any corruption of a tile, same length or not, fails. No pixel decoder is in the tree; the baker's own check decodes pixels.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -26,19 +26,22 @@ interface WireTile {
   top: number;
   h: number;
   distance_m: number;
-  colour: WireFile;
+  surface: WireFile;
   geometry: WireFile;
 }
 export interface WireManifest {
   schema: number;
   bake_id: string;
+  place?: { id: string };
+  encoding?: { log_d_min: number; log_d_max: number; h_min_m: number; h_max_m: number; normal: string };
+  material?: unknown;
   view: { ring_w: number; tile_w: number; tiles: number; apron: number; plane_h: number; horizon_row: number };
   camera: { r_max_m: number; r_max_forward_m: number };
   cards: unknown[];
   tiles: (WireTile | null)[][];
 }
 
-const files = (e: WireTile | null): WireFile[] => (e ? [e.colour, e.geometry] : []);
+const files = (e: WireTile | null): WireFile[] => (e ? [e.surface, e.geometry] : []);
 const bytesOf = (row: (WireTile | null)[]): number =>
   row.flatMap(files).reduce((a, f) => a + f.bytes, 0);
 
@@ -112,7 +115,7 @@ export function blankedManifest(text: string, bakeId: string): string {
   return text.replace(`"bake_id": "${bakeId}"`, `"bake_id": "${BLANK_ID}"`);
 }
 
-/** The baker's bake id (export.py `bake_id`): first 12 hex of sha256 over the blanked manifest text, then the tile files, tile-major then card, colour then geometry (a card absent from a tile writes none): the id addresses the whole bake. */
+/** The baker's bake id (export.py `bake_id`): first 12 hex of sha256 over the blanked manifest text, then the tile files, tile-major then card, surface then geometry (a card absent from a tile writes none): the id addresses the whole bake. */
 export function bakeIdOf(blankManifest: string, tileFiles: Uint8Array[]): string {
   const h = createHash('sha256');
   h.update(blankManifest, 'utf8');
@@ -126,7 +129,8 @@ const index = parseIndex(readJson(join(ROOT, 'index.json')));
 const dirs = Object.entries(index.places);
 
 describe('the committed ridge assets', () => {
-  it('ship at least one place, and the index default is one of them', () => {
+  it('ship the five places, every one of them a schema 4 directory', () => {
+    expect(Object.keys(index.places).sort()).toEqual(['amadablam', 'fuji', 'grandcanyon', 'matterhorn', 'vienna']);
     expect(dirs.length).toBeGreaterThan(0);
     expect(index.places[index.default]).toBeDefined();
   });
@@ -137,8 +141,16 @@ describe('the committed ridge assets', () => {
       const read = (f: WireFile) => readFileSync(join(ROOT, dir, f.file));
       const all = raw.tiles.flatMap((row) => row.flatMap(files));
 
-      it('is schema 3, parses, and its directory ends in its bake id', () => {
-        expect(raw.schema).toBe(3);
+      it('is schema 4, parses, carries its place authored material, and its directory ends in its bake id', () => {
+        expect(raw.schema).toBe(4);
+        expect(raw.encoding?.normal).toBe('rt8-up-walls');
+        const authored = JSON.parse(readFileSync(join(process.cwd(), 'scripts', 'ridge-bake', 'places.json'), 'utf8')) as {
+          materials: Record<string, unknown>;
+          presets: { id: string; material?: string }[];
+        };
+        const preset = authored.presets.find((p) => p.id === id);
+        expect(preset, `${id} is a preset of places.json`).toBeDefined();
+        expect(raw.material, 'the manifest copy is the authored material, the set places.json names').toEqual(authored.materials[preset?.material ?? 'alpine']);
         expect(() => parseManifest(raw, `${dir}/`)).not.toThrow();
         expect(dir.endsWith(`-${raw.bake_id}`)).toBe(true);
       });
@@ -251,7 +263,7 @@ describe('the tile gates refuse a tile that is not what the manifest says', () =
     expect(bakeIdOf('m', [bad])).not.toBe(bakeIdOf('m', [real]));
   });
   it('derives the id over the files in the order the baker writes them: any other order is another id', () => {
-    const [a, b, c] = [Buffer.from('t0-c0-colour'), Buffer.from('t0-c0-geometry'), Buffer.from('t1-c0-colour')];
+    const [a, b, c] = [Buffer.from('t0-c0-surface'), Buffer.from('t0-c0-geometry'), Buffer.from('t1-c0-surface')];
     const want = createHash('sha256').update('manifest').update(a).update(b).update(c).digest('hex').slice(0, 12);
     expect(bakeIdOf('manifest', [a, b, c])).toBe(want);
     expect(bakeIdOf('manifest', [a, c, b])).not.toBe(want);
@@ -265,11 +277,11 @@ describe('sizeGate', () => {
     top: 0,
     h,
     distance_m: 1000,
-    colour: { file: 'c.webp', bytes: Math.floor(bytes / 2) },
+    surface: { file: 's.webp', bytes: Math.floor(bytes / 2) },
     geometry: { file: 'g.webp', bytes: bytes - Math.floor(bytes / 2) },
   });
   const ring = (tiles: number, perTile: number, h = 100, cards = 1): WireManifest => ({
-    schema: 3,
+    schema: 4,
     bake_id: 'x',
     view: { ring_w: 6400, tile_w: 6400 / tiles, tiles, apron: 2, plane_h: 600, horizon_row: 357 },
     camera: { r_max_m: 50, r_max_forward_m: 50 },

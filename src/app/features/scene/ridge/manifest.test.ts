@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetManifests, loadManifest, parseManifest } from './manifest';
+import { forgetManifests, loadManifest, MATERIAL_RAMPS_MAX, parseManifest } from './manifest';
 import { wireIndex, wireManifest } from './manifest.fixture';
 
 describe('parseManifest', () => {
-  it('reads a schema 3 manifest into the View the sky and cards share, the offset bound, and the cards by tile', () => {
+  it('reads a schema 4 manifest into the View the sky and cards share, the offset bound, and the cards by tile', () => {
     const m = parseManifest(wireManifest(), '/public/ridge/v/');
     expect(m.dir).toBe('/public/ridge/v/');
     expect(m.view).toMatchObject({
@@ -24,7 +24,13 @@ describe('parseManifest', () => {
       altitudeKm: 0.183,
       tz: 'Europe/Vienna',
     });
-    expect(m.encoding).toEqual({ logDMin: 4.6, logDMax: 11.5 });
+    expect(m.encoding).toEqual({ logDMin: 4.6, logDMax: 11.5, hMinM: 100, hMaxM: 2100 });
+    expect(m.material).toEqual({
+      base: [0.36, 0.44, 0.26],
+      ramps: [{ fromM: 150, toM: 900, colour: [0.22, 0.31, 0.2] }],
+      steep: { colour: [0.47, 0.44, 0.41] },
+      snow: { fromM: 1900, toM: 2300, colour: [0.93, 0.95, 0.97] },
+    });
     expect(m.camera).toEqual({ rMaxM: 100, rMaxForwardM: 180 });
     expect(m.cards).toEqual([
       { nearM: null, farM: 4000 },
@@ -36,7 +42,7 @@ describe('parseManifest', () => {
       top: 100,
       h: 500,
       distanceM: 12000,
-      colour: 'card-1-t01-colour.webp',
+      surface: 'card-1-t01-surface.webp',
       geometry: 'card-1-t01-geometry.webp',
     });
     expect(m.tiles[2][2]).toBeNull(); // the third card holds nothing over the south
@@ -49,10 +55,33 @@ describe('parseManifest', () => {
     m.tiles.forEach((row) => expect(row).toHaveLength(k));
   });
 
-  it('refuses schema 2 naming the stale deploy, and any other schema', () => {
+  it('refuses schema 3 naming the stale deploy, and any other schema', () => {
     const w = wireManifest() as any;
+    expect(() => parseManifest({ ...w, schema: 3 }, '/')).toThrow(/stale ridge bake/);
     expect(() => parseManifest({ ...w, schema: 2 }, '/')).toThrow(/stale ridge bake/);
     expect(() => parseManifest({ ...w, schema: 1 }, '/')).toThrow(/schema/);
+  });
+
+  it('refuses a key it does not read, a baked relief included, and never echoes its value', () => {
+    const w = wireManifest() as any;
+    expect(() => parseManifest({ ...w, ['rel' + 'ief']: { amplitude_m: 1 } }, '/')).toThrow(/a key this build does not read/);
+    expect(() => parseManifest({ ...w, anything: 'SECRET-VALUE-42' }, '/')).toThrow(/anything/);
+    expect(() => parseManifest({ ...w, erosion: null }, '/')).not.toThrow(); // the baker writes it (null where the place has none); the runtime does not read it
+  });
+
+  it('reads the material: refuses more ramps than the shader holds, a ramp that does not run up, a colour outside 0..1, a missing steep or snow', () => {
+    const w = wireManifest() as any;
+    const ramp = { from_m: 1, to_m: 2, colour: [0, 0, 0] };
+    const at = (m: unknown) => ({ ...w, material: { ...w.material, ...(m as object) } });
+    expect(parseManifest(at({ ramps: Array(MATERIAL_RAMPS_MAX).fill(ramp), steep: null, snow: null }), '/').material.ramps).toHaveLength(12);
+    expect(() => parseManifest(at({ ramps: Array(MATERIAL_RAMPS_MAX + 1).fill(ramp) }), '/')).toThrow(/material.ramps.*more than 12/);
+    expect(() => parseManifest(at({ ramps: [{ ...ramp, to_m: 1 }] }), '/')).toThrow(/from_m not below to_m/);
+    expect(() => parseManifest(at({ base: [0.1, 0.2, 1.2] }), '/')).toThrow(/material.base/);
+    expect(() => parseManifest(at({ base: [0.1, 0.2] }), '/')).toThrow(/material.base/);
+    expect(() => parseManifest({ ...w, material: undefined }, '/')).toThrow(/material/);
+    expect(() => parseManifest(at({ steep: undefined }), '/')).toThrow(/material.steep/);
+    expect(() => parseManifest({ ...w, encoding: { ...w.encoding, h_max_m: w.encoding.h_min_m } }, '/')).toThrow(/encoding/);
+    expect(() => parseManifest({ ...w, encoding: { ...w.encoding, normal: 'rt8' } }, '/')).toThrow(/normal/);
   });
 
   it('refuses no cards, seven cards, a ring that is not tiles x tile_w, a tile row of the wrong length, a card in no tile, a band past the plane', () => {

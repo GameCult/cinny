@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  decodeHeight,
+  decodeLogD,
   decodeNormal,
   DEFAULT_LOOK,
+  DIST_BITS,
   PHYSICAL_LOOK,
   celShade,
   celLevels,
@@ -13,8 +18,9 @@ import {
   SKY_LUT,
   sunColumns,
   sunInColumn,
-  WALL_RT2,
+  materialAlbedo,
 } from './lightCards';
+import type { Material } from './manifest';
 import type { RidgeLook } from './lightCards';
 import { parseManifest } from './manifest';
 import { wireManifest } from './manifest.fixture';
@@ -67,23 +73,110 @@ describe("the sun in a column's frame", () => {
   });
 });
 
-describe('the wall code', () => {
-  it('reads R = G = 255 as a wall and a real normal as a normal', () => {
-    expect(decodeNormal(255, 255)).toEqual({ wall: true });
+describe('the decoded surface and geometry', () => {
+  it('reads a normal as the unit vector along the ray, across it and up; a wall texel holds the face up', () => {
     const flat = decodeNormal(128, 128);
-    expect(flat.wall).toBe(false);
-    if (!flat.wall) expect(flat.n[2]).toBeGreaterThan(0.99);
-    // The steepest real normal of the Vienna bake (r2 + t2 = 0.998) still decodes as terrain.
+    expect(flat[2]).toBeGreaterThan(0.99);
+    expect(Math.hypot(...flat)).toBeCloseTo(1, 4);
     const r8 = Math.round(((Math.sqrt(0.998) + 1) / 2) * 255);
-    const steep = decodeNormal(r8, 128);
-    expect(steep.wall).toBe(false);
-    if (!steep.wall) expect(Math.hypot(...steep.n)).toBeCloseTo(1, 1);
-    expect(0.998).toBeLessThan(WALL_RT2);
-    expect(2).toBeGreaterThan(WALL_RT2);
+    expect(Math.hypot(...decodeNormal(r8, 128))).toBeCloseTo(1, 1);
   });
 
-  it('the shader carries the same threshold', () => {
-    expect(FRAGMENT).toContain(`const float WALL_RT2 = ${WALL_RT2};`);
+  it('decodes the log-distance as export.py encode_geometry writes it: within half a step (span / (2^DIST_BITS - 1)) at 1 m, 3.9 m, 500 m and 50 km', () => {
+    expect(DIST_BITS).toBe(11);
+    const e = { logDMin: 0, logDMax: Math.log(1e5) };
+    const step = (e.logDMax - e.logDMin) / (2 ** DIST_BITS - 1);
+    // (B, A) pinned from export.encode_geometry (the module run on Yggdrasil, logDMax ln 100 km).
+    const pinned: [number, number, number][] = [
+      [1, 0, 128],
+      [3.9, 1, 242],
+      [500, 8, 209],
+      [50000, 15, 132],
+    ];
+    pinned.forEach(([d, b, a]) => expect(Math.abs(decodeLogD(b, a, e) - Math.log(d)), `${d} m`).toBeLessThanOrEqual(step / 2 + 1e-9));
+    expect(decodeLogD(0, 128, e)).toBe(0);
+    expect(decodeLogD(15, 255, e)).toBeCloseTo(e.logDMax, 12);
+  });
+
+  it('decodes the height as export.py encode_surface writes it: 16 bits, red high, across the encoding range', () => {
+    const e = { hMinM: 726.2, hMaxM: 2701.4 };
+    // (R, G) pinned from export.encode_surface.
+    const pinned: [number, number, number][] = [
+      [726.2, 0, 0],
+      [1000, 35, 124],
+      [1850.5, 145, 183],
+      [2701.4, 255, 255],
+    ];
+    pinned.forEach(([h, r, g]) => expect(Math.abs(decodeHeight(r, g, e) - h), `${h} m`).toBeLessThanOrEqual((e.hMaxM - e.hMinM) / 65535 / 2 + 1e-9));
+  });
+});
+
+describe('materialAlbedo', () => {
+  const places = JSON.parse(readFileSync(join(process.cwd(), 'scripts/ridge-bake/places.json'), 'utf8')).materials as Record<string, any>;
+  const material = (name: string): Material => {
+    const m = places[name];
+    return {
+      base: m.base,
+      ramps: m.ramps.map((r: any) => ({ fromM: r.from_m, toM: r.to_m, colour: r.colour })),
+      steep: m.steep,
+      snow: m.snow && { fromM: m.snow.from_m, toM: m.snow.to_m, colour: m.snow.colour },
+    };
+  };
+  // [h, n_up, r, g, b] pinned from ridge.albedo (scripts/ridge-bake/ridge.py, run on Yggdrasil over the places.json materials).
+  const oracle: Record<string, number[][]> = {
+    alpine: [
+      [100, 1, 0.36, 0.44, 0.26],
+      [500, 1, 0.294666666667, 0.379333333333, 0.232],
+      [1000, 0.8, 0.35, 0.3776, 0.3092],
+      [1650, 1, 0.345, 0.375, 0.305],
+      [1650, 0.5, 0.47, 0.44, 0.41],
+      [2100, 0.9, 0.7, 0.695, 0.69],
+      [2100, 0.6, 0.508333333333, 0.4825, 0.456666666667],
+      [2400, 0.2, 0.47, 0.44, 0.41],
+      [2400, 1, 0.93, 0.95, 0.97],
+    ],
+    canyon: [
+      [900, 1, 0.62, 0.52, 0.4],
+      [1040, 1, 0.585, 0.41, 0.3],
+      [1225, 1, 0.635, 0.34, 0.21],
+      [1325, 0.5, 0.585, 0.355, 0.235],
+      [1380, 1, 0.45, 0.33, 0.25],
+      [2060, 1, 0.685, 0.5, 0.38],
+      [2065, 0.3, 0.7675, 0.63, 0.48],
+      [2350, 1, 0.51, 0.53, 0.41],
+      [2600, 1, 0.3, 0.38, 0.24],
+    ],
+  };
+  it.each(Object.keys(oracle))('equals ridge.albedo on the pinned samples of the %s material', (name) => {
+    oracle[name].forEach(([h, n, ...want]) => {
+      const got = materialAlbedo(h, n, material(name));
+      want.forEach((w, i) => expect(got[i], `${name} h ${h} n ${n} channel ${i}`).toBeCloseTo(w, 9));
+    });
+  });
+
+  it('widens an edge by the pixel: a ramp narrower than the pixel is a soft line, not a missing band', () => {
+    const m = material('canyon'); // the 2050-2070 m band is 20 m wide
+    const sharp = materialAlbedo(2055, 1, m);
+    expect(materialAlbedo(2055, 1, m, { h: 50, n: 0 })).not.toEqual(sharp);
+    expect(materialAlbedo(2055, 1, m, { h: 0, n: 0 })).toEqual(sharp);
+    // Far from the band the widening changes nothing.
+    expect(materialAlbedo(900, 1, m, { h: 50, n: 0 })).toEqual(materialAlbedo(900, 1, m));
+  });
+
+  it('the shader holds the same formula: the material, its edge widened by half the derivative, a wall as n_up 1', () => {
+    expect(FRAGMENT).toContain('vec3 material(float h, float nUp, float ah, float an)');
+    expect(FRAGMENT).toContain('matEdge(-nUp, -0.93, -0.68, an)');
+    expect(FRAGMENT).toContain('matEdge(nUp, 0.55, 0.85, an)');
+    expect(FRAGMENT).toContain('toLinear(material(k.h, k.n.z, 0.5 * fwh, 0.5 * fwn))');
+    expect(FRAGMENT).toContain('uniform vec2 uMatSpan[12];');
+    expect(FRAGMENT).toContain('const float DIST_MAX = 2047.0;');
+  });
+
+  it('the shader keeps no wall code and no 8-bit distance: walls are surface.B, the distance is B and A', () => {
+    expect(FRAGMENT).not.toContain('WALL_RT2');
+    expect(FRAGMENT).not.toContain('uColour');
+    expect(FRAGMENT).not.toContain('g.b * uLogD.y');
+    expect(FRAGMENT).toContain('gWall[k] = c.b > 0.5 ? 1.0 : 0.0;');
   });
 });
 
@@ -118,6 +211,7 @@ describe('the lighting inputs', () => {
     [0.1, 0.2, 0.3].forEach((a, i) => expect(l.key.ambient[i]).toBeCloseTo(a, 6)); // plus the airglow's
     expect(l.logDMin).toBe(4.6);
     expect(l.logDSpan).toBeCloseTo(11.5 - 4.6, 12);
+    expect([l.hMinM, l.hSpanM]).toEqual([100, 2000]);
   });
 
   it("gives the ground the sun's transmittance at its elevation, and none with the sun below the atmosphere's cut-off", () => {
@@ -242,7 +336,7 @@ describe('the look reaches the shader', () => {
     try {
       const lighter = createLighter(one, sky, look && { ...DEFAULT_LOOK, ...look }, scale);
       lighterOut = lighter;
-      canvas = lighter.light({ colour: bmp, geometry: bmp }, tile, 0) as unknown as typeof canvas;
+      canvas = lighter.light({ surface: bmp, geometry: bmp }, tile, 0) as unknown as typeof canvas;
     } finally {
       vi.unstubAllGlobals();
     }
@@ -285,6 +379,19 @@ describe('the look reaches the shader', () => {
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
     expect(() => createLighter(manifest, {} as PhysicalSky)).toThrow(/WebGL2/);
     vi.unstubAllGlobals();
+  });
+
+  it('uploads the place material and the height range from the manifest, straight sRGB, the ramps padded to the size of the shader arrays', () => {
+    const u = run();
+    expect(u.uHeight).toEqual([100, 2000]);
+    expect(u.uMatBase).toEqual([0.36, 0.44, 0.26]);
+    expect(u.uMatN).toEqual([1]);
+    expect((u.uMatSpan as unknown as number[][])[0]).toEqual([150, 900, ...Array(22).fill(0)]);
+    expect((u.uMatColour as unknown as number[][])[0].slice(0, 3)).toEqual([0.22, 0.31, 0.2]);
+    expect((u.uMatColour as unknown as number[][])[0]).toHaveLength(36);
+    expect(u.uMatSteep).toEqual([0.47, 0.44, 0.41, 1]);
+    expect(u.uMatSnow).toEqual([0.93, 0.95, 0.97, 1]);
+    expect(u.uMatSnowSpan).toEqual([1900, 2300]);
   });
 
   it('defaults to DEFAULT_LOOK', () => {
@@ -440,16 +547,16 @@ describe('the card sampled per output pixel', () => {
     expect(FRAGMENT).toContain('uniform float uScale;');
     expect(FRAGMENT).toContain('vec2 u = vec2(gl_FragCoord.x / uScale, float(uSize.y) - gl_FragCoord.y / uScale);');
     expect(FRAGMENT).not.toContain('ivec2(int(gl_FragCoord.x)');
-    expect(FRAGMENT).not.toContain('texelFetch(uColour, p, 0);\n  if (c.a');
   });
-  it('filters the normal and the log-distance by cubic B-spline weights over the 4x4 taps of a class, and the albedo bilinear and alpha-weighted', () => {
+  it('filters the normal, the height and the log-distance by cubic B-spline weights over the 4x4 taps of a class, and the wall bilinear', () => {
     expect(FRAGMENT).toContain('vec4 bspline(float f)');
     expect(FRAGMENT).toContain('float w = gWx[i] * gWy[j];');
     expect(FRAGMENT).toContain('if (gA[k] <= 0.0 || frontTap(k) != front) continue;'); // alpha-0 and other-class taps weigh nothing
-    expect(FRAGMENT).toContain('if (gWall[k] < 0.5) {'); // wall taps weigh nothing for the normal
+    expect(FRAGMENT).not.toContain('if (gWall[k] < 0.5) {'); // a wall texel's normal is the face up: the normal filter has no wall mask
+    expect(FRAGMENT).toContain('sh += w * gH[k];'); // the height is filtered like the distance
     expect(FRAGMENT).toContain('normalize(nSum)'); // the normalised average of unit normals
-    expect(FRAGMENT).toContain('alb += w * gA[k] * toLinear(gC[k]);');
-    expect(FRAGMENT).toContain('float a = texture(uColour, u / vec2(uSize)).a;'); // alpha is the sampler's bilinear, never B-spline filtered
+    expect(FRAGMENT).not.toContain('toLinear(gC[k])'); // no tap holds a colour
+    expect(FRAGMENT).toContain('float a = texture(uSurface, u / vec2(uSize)).a;'); // alpha is the sampler's bilinear, never B-spline filtered
   });
   it('splits an occlusion edge into classes by the 2x2 footprint and cuts between them one output pixel wide', () => {
     expect(FRAGMENT).toContain('return gD[k] - gRef <= uInkGeometry.x;');

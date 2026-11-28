@@ -1,5 +1,5 @@
 // The one View: where the sky's camera stands and looks, and where the ridge cards sit against it. A baked place's manifest
-// (`view` and `place`, manifest schema 3) is a View; a sky with no planes uses FALLBACK_VIEW. `windowFor` is the single owner of the
+// (`view` and `place`, manifest schema 4) is a View; a sky with no planes uses FALLBACK_VIEW. `windowFor` is the single owner of the
 // registration between sky and ridge: one View and a viewport in, the sky Camera and the plane's placement out. `offsetRange` is the one
 // clamp on the camera's offset and `cardPose` the one place a card's scale and shift are derived (ruling ridge-camera-on-circle). Nothing
 // else chooses a field of view, a horizon row, an azimuth, a scale or a shift.

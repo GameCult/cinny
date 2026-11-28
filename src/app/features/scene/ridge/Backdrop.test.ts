@@ -72,7 +72,7 @@ const rig = (fail: (url: string) => boolean = () => false, missing: (url: string
 
 const urlsOfTiles = (tiles: number[]) =>
   tiles.flatMap((t) =>
-    manifest.tiles[t].flatMap((e) => (e ? [`/d/${e.colour}`, `/d/${e.geometry}`] : []))
+    manifest.tiles[t].flatMap((e) => (e ? [`/d/${e.surface}`, `/d/${e.geometry}`] : []))
   );
 const arc72 = (centre: number) => ({ fromDeg: centre - 36, toDeg: centre + 36 });
 
@@ -105,8 +105,8 @@ describe('createBackdrop', () => {
     expect(calls).toContainEqual([17, 2]);
     expect(calls).toContainEqual([18, 1]);
     expect(calls).not.toContainEqual([18, 2]);
-    const colourOf = (c: unknown[]) => (c[0] as { colour: { url: string } }).colour.url;
-    expect(lighter.light.mock.calls.every((c) => colourOf(c).includes(`-t${String(c[1]).padStart(2, '0')}-`))).toBe(true);
+    const surfaceOf = (c: unknown[]) => (c[0] as { surface: { url: string } }).surface.url;
+    expect(lighter.light.mock.calls.every((c) => surfaceOf(c).includes(`-t${String(c[1]).padStart(2, '0')}-`))).toBe(true);
   });
 
   it('decodes with straight alpha and no colour management by default', async () => {
@@ -144,9 +144,9 @@ describe('createBackdrop', () => {
       await bd.ensure(arc72(h));
       most = Math.max(most, new Set(bd.litTiles().map((t) => t.tile)).size);
     }
-    // Card 0 is in every tile: its colour file counts a tile's fetches.
+    // Card 0 is in every tile: its surface file counts a tile's fetches.
     for (const u of r.fetched) {
-      if (u.includes('card-0-') && u.endsWith('colour.webp')) per.set(tileOf(u), (per.get(tileOf(u)) ?? 0) + 1);
+      if (u.includes('card-0-') && u.endsWith('surface.webp')) per.set(tileOf(u), (per.get(tileOf(u)) ?? 0) + 1);
     }
     expect(per.size).toBe(32);
     // The tiles round north are held at the start and wanted again at the end of the turn: those two fetches aside, every tile came once.
@@ -369,7 +369,7 @@ describe('createBackdrop', () => {
     const r = rig((u) => tileOf(u) === 19);
     const bd = createBackdrop(manifest, sky, 1, { ...r, lighter: r.lighter });
     const tile19 = () =>
-      r.fetched.filter((u) => tileOf(u) === 19 && u.includes('card-0-') && u.endsWith('colour.webp')).length;
+      r.fetched.filter((u) => tileOf(u) === 19 && u.includes('card-0-') && u.endsWith('surface.webp')).length;
     await bd.ensure({ fromDeg: 215, toDeg: 216 });
     expect(tile19()).toBe(1);
     // The scene asks every half second for a minute: the broken tile is asked for about as often as its pauses allow.
@@ -390,7 +390,7 @@ describe('createBackdrop', () => {
       const decode = vi.fn(async (blob: Blob) => ({ url: (blob as unknown as { url: string }).url, close: () => undefined }) as unknown as ImageBitmap);
       return { r, deps: { ...r, decode, lighter: r.lighter } };
     };
-    const tile = (r: ReturnType<typeof rig>, t: number) => r.fetched.filter((u) => tileOf(u) === t && u.includes('card-1-') && u.endsWith('colour.webp')).length;
+    const tile = (r: ReturnType<typeof rig>, t: number) => r.fetched.filter((u) => tileOf(u) === t && u.includes('card-1-') && u.endsWith('surface.webp')).length;
 
     it('a tile that failed is asked for again at the end of its pause with no one asking, and the listener hears it arrive', async () => {
       vi.useFakeTimers();

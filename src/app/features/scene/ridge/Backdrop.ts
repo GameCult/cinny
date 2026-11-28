@@ -71,7 +71,7 @@ const fetchBlob = async (url: string, signal?: AbortSignal): Promise<Blob> => {
   return res.blob();
 };
 
-/** Straight alpha and the file's own values: the colour file's alpha is coverage and the geometry file's channels are data, so neither may be premultiplied or colour-managed. */
+/** Straight alpha and the file's own values: the surface file's alpha is coverage and the geometry file's channels are data, so neither may be premultiplied or colour-managed. */
 const decode = (blob: Blob): Promise<ImageBitmap> =>
   createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 
@@ -164,7 +164,7 @@ export function createBackdrop(
       cards.map(async ({ e, card }) => ({
         card,
         files: await Promise.all(
-          [e.colour, e.geometry].map(
+          [e.surface, e.geometry].map(
             (f): Promise<Fetched> =>
               request(`${manifest.dir}${f}`, signal).then(
                 (blob) => ({ blob }),
@@ -192,7 +192,7 @@ export function createBackdrop(
       }
       for (const { card, files } of fetched) {
         if (files.includes('gone')) continue;
-        const [colour, geometry] = await Promise.all(
+        const [surface, geometry] = await Promise.all(
           files.map(async (f) => {
             const b = await open((f as { blob: Blob }).blob);
             bitmaps.push(b);
@@ -200,7 +200,7 @@ export function createBackdrop(
           })
         );
         if (disposed) return;
-        made.push({ tile, card, canvas: lighter.light({ colour, geometry }, tile, card) });
+        made.push({ tile, card, canvas: lighter.light({ surface, geometry }, tile, card) });
       }
       held.get(tile)?.forEach((t) => retiring.push(t.canvas));
       held.set(tile, made);

@@ -1,5 +1,5 @@
-// The one lighting pass of the ridge cards (ruling ridge-cards-runtime-lit): each baked G-buffer card tile (colour with straight alpha, geometry with the
-// 'rt8' normal and log-distance, `scripts/ridge-bake/export.py`) is lit once, for the sky this scene build was made for, in one WebGL2 context on a
+// The one lighting pass of the ridge cards (ruling ridge-cards-runtime-lit): each baked G-buffer card tile (surface: height, wall flag and coverage; geometry:
+// the normal and the log-distance; `scripts/ridge-bake/export.py`) is lit once, for the sky this scene build was made for, in one WebGL2 context on a
 // canvas of its own (a lighter, one per sky and lit scale), and copied into a 2D canvas of the tile's interior plus one overlap column each side. The sun
 // and the sky's haze are tables over the whole ring in absolute azimuth, so a tile is lit from its own files alone and the apron (the neighbours' real
 // columns, read by the filter and dropped) makes its edges equal what a lit neighbour would give. There is no per-frame WebGL, and the host canvas stays 2D
@@ -7,17 +7,19 @@
 //
 // Lighting is per OUTPUT pixel at the lit scale S (`view.ts` `litScale`, the one owner of it): the canvas is S output pixels per bake texel, and each output pixel
 // takes the value of the card at its own sub-texel point, `sampleCard` in the shader (the one owner of that value). A texel is a sample of the card, not a unit
-// of lighting: normals, log-distance and albedo are filtered from the taps around the point (cubic B-spline within a class of surface, bilinear for albedo and
-// alpha), band edges and ink are smoothstep edges one output pixel wide (`fwidth`), so nothing between the taps is a texel staircase.
+// of lighting: normals, log-distance and height are filtered from the taps around the point (cubic B-spline within a class of surface, bilinear for alpha),
+// the place's material colours the filtered height and normal at the output pixel (`material` in the shader: no texel holds a colour), and the material's
+// edges, the band edges and the ink are edges one output pixel wide (`fwidth`), so nothing between the taps is a texel staircase.
 //
 // Per pixel: the normal from the geometry card in the column's frame (r along the ray, t across it, up), the sun brought into that frame per column;
 // radiance = albedo x (sun transmittance x max(n.s, 0) + ambient irradiance) / pi; aerial perspective L T(d) + Lsky (1 - T(d)) with d from the
 // geometry's log-distance and the sky's own extinction at the ground; contours; then the sky's own display (exposure, ACES with `toneMap.ts`'s
-// constants written into the shader, the sky's fitted curve, sRGB), so terrain and sky share one exposure. Wall pixels (R = G = 255 in the geometry file, a code
-// no real normal reaches) are the extruded face under a ridge: they are lit with the face up and wear no crease ink.
+// constants written into the shader, the sky's fitted curve, sRGB), so terrain and sky share one exposure. Wall pixels (B 255 in the surface file) are the
+// extruded face under a ridge: their normal is the face up, they take the material's flat colour and wear no crease ink.
 import { extinctionAt } from './earthAtmosphere';
 import type { Vec3 } from './earthAtmosphere';
-import type { RidgeManifest } from './manifest';
+import { MATERIAL_RAMPS_MAX } from './manifest';
+import type { Material, Rgb, RidgeManifest } from './manifest';
 import type { PhysicalSky } from './physicalSky';
 import { addNightRadiance, airglow } from './nightSky';
 import { ACES_FIT, ACES_IN, ACES_OUT, KNOTS, SCOTOPIC } from './toneMap';
@@ -25,8 +27,8 @@ import type { Curve } from './toneMap';
 import type { View } from './view';
 
 
-/** A real normal has r2 + t2 at most 0.998 (probe on the Vienna bake); the wall code is 2. A code of the data, not of the look. */
-export const WALL_RT2 = 1.02;
+/** The log-distance's bit depth in the geometry file's B and A: one for every place (ruling distance-bits-fit-the-cap; export.py DIST_BITS, which the manifest does not carry). */
+export const DIST_BITS = 11;
 /** The lookup of the sky's radiance for the haze: azimuth columns over the whole ring (the angular density of 64 over a 72 degree window) by plane rows, filtered in the shader. */
 export const SKY_LUT = { w: 320, h: 64 } as const;
 
@@ -163,17 +165,42 @@ export function sunInColumn(
 /** The compass azimuth of ring column `col` of `w` columns (column 0 = north), taken at the column's centre. */
 export const ringAzimuth = (col: number, w: number): number => ((col + 0.5) / w) * 360;
 
-/** A geometry texel's red and green bytes as the shader reads them: a wall, or the unit normal (along the ray, across it, up). */
-export function decodeNormal(
-  r8: number,
-  g8: number
-): { wall: true } | { wall: false; n: [number, number, number] } {
+/** A geometry texel's red and green bytes as the shader reads them: the unit normal (along the ray, across it, up). A wall texel holds the face up. */
+export function decodeNormal(r8: number, g8: number): [number, number, number] {
   const r = (r8 / 255) * 2 - 1;
   const t = (g8 / 255) * 2 - 1;
-  const rt2 = r * r + t * t;
-  return rt2 > WALL_RT2
-    ? { wall: true }
-    : { wall: false, n: [r, t, Math.sqrt(Math.max(0, 1 - rt2))] };
+  return [r, t, Math.sqrt(Math.max(0, 1 - r * r - t * t))];
+}
+
+/** A geometry texel's blue and alpha bytes as ln metres, as the shader reads them: v = 128 B + A - 128 over 2^DIST_BITS - 1, across the encoding's span. */
+export function decodeLogD(b8: number, a8: number, e: { logDMin: number; logDMax: number }): number {
+  return e.logDMin + ((128 * b8 + a8 - 128) / (2 ** DIST_BITS - 1)) * (e.logDMax - e.logDMin);
+}
+
+/** A surface texel's red and green bytes as metres, as the shader reads them: 16 bits, red high, across the encoding's height range. */
+export function decodeHeight(r8: number, g8: number, e: { hMinM: number; hMaxM: number }): number {
+  return e.hMinM + ((256 * r8 + g8) / 65535) * (e.hMaxM - e.hMinM);
+}
+
+/** A ramp from `from` to `to`, at least `aa` wider on each side (the shader's edge: one output pixel at least, so a ramp narrower than a pixel is an antialiased line). */
+const edge = (v: number, from: number, to: number, aa: number): number =>
+  Math.min(1, Math.max(0, (v - from + aa) / (to - from + 2 * aa)));
+const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/**
+ * The TS reference of the shader's `material()` and of `ridge.albedo` (scripts/ridge-bake/ridge.py): the straight sRGB colour of the ground at height `h` whose face
+ * has up-component `nUp` (a wall is 1): the base, each ramp by height in order, the steep colour by nUp (0.93 down to 0.68), the snow colour by height times nUp
+ * (0.55 up to 0.85). `aa` widens every edge by that much on each side (the shader passes half the screen derivative): zero is ridge.albedo exactly.
+ * A test reference; the shader owns the pixel.
+ */
+export function materialAlbedo(h: number, nUp: number, m: Material, aa: { h: number; n: number } = { h: 0, n: 0 }): Rgb {
+  let c: Rgb = m.base;
+  m.ramps.forEach((r) => {
+    c = mix3(c, r.colour, edge(h, r.fromM, r.toM, aa.h));
+  });
+  if (m.steep) c = mix3(c, m.steep.colour, edge(-nUp, -0.93, -0.68, aa.n));
+  if (m.snow) c = mix3(c, m.snow.colour, edge(h, m.snow.fromM, m.snow.toM, aa.h) * edge(nUp, 0.55, 0.85, aa.n));
+  return c;
 }
 
 /** Everything the lighting reads of the sky and the manifest, as the numbers the shader's uniforms hold. */
@@ -182,6 +209,8 @@ export interface Lighting {
   planeH: number;
   logDMin: number;
   logDSpan: number;
+  hMinM: number;
+  hSpanM: number;
   /** Per km of horizontal path, per channel. */
   extinction: Vec3;
   /** Where the key light is (the sun by day and dusk, the moon at night) and what of it reaches the ground. */
@@ -247,6 +276,8 @@ export function lightingOf(
     planeH: manifest.view.planeH,
     logDMin: manifest.encoding.logDMin,
     logDSpan: manifest.encoding.logDMax - manifest.encoding.logDMin,
+    hMinM: manifest.encoding.hMinM,
+    hSpanM: manifest.encoding.hMaxM - manifest.encoding.hMinM,
     extinction: scale3(extinctionAt(sky.atm.observerKm, sky.atm.mieScale), look.hazeScale),
     key: keyLight(sky, look),
     exposure: sky.fit.display.exposure,
@@ -291,8 +322,8 @@ export const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-uniform sampler2D uColour;
-uniform sampler2D uGeo;
+uniform sampler2D uSurface; // R G the height (16 bits), B the wall flag, A the coverage
+uniform sampler2D uGeo; // R G the normal, B A the log-distance (DIST_BITS bits)
 uniform sampler2D uSun;
 uniform sampler2D uSky;
 uniform ivec2 uSize; // the file's texels
@@ -303,6 +334,14 @@ uniform int uCol0; // the ring column of the file's first texel (a tile's first 
 uniform int uRingW;
 uniform float uPlaneH;
 uniform vec2 uLogD;
+uniform vec2 uHeight; // hMin, hSpan (m)
+uniform vec3 uMatBase; // the place's material, straight sRGB
+uniform int uMatN;
+uniform vec2 uMatSpan[${MATERIAL_RAMPS_MAX}]; // each ramp: from, to (m)
+uniform vec3 uMatColour[${MATERIAL_RAMPS_MAX}];
+uniform vec4 uMatSteep; // colour, 1 where the material has a steep colour
+uniform vec4 uMatSnow; // colour, 1 where it has snow
+uniform vec2 uMatSnowSpan; // from, to (m)
 uniform vec3 uExt;
 uniform vec3 uTSun;
 uniform vec3 uAmbient;
@@ -328,7 +367,7 @@ out vec4 outColor;
 const float PI = 3.14159265358979;
 const vec3 NEAR_WARM = vec3(1.0, 0.82, 0.62);
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-const float WALL_RT2 = ${glsl(WALL_RT2)};
+const float DIST_MAX = ${glsl(2 ** DIST_BITS - 1)};
 ${[0, 1, 2]
   .map((i) => `const vec3 IN_R${i} = vec3(${ACES_IN[i].map(glsl).join(', ')});`)
   .join('\n')}
@@ -430,16 +469,32 @@ float ambientStep(vec3 n) {
   return mix(uCel.z, 1.0, smoothstep(uCel.w - w, uCel.w + w + 1e-4, n.z));
 }
 
+// ridge.py albedo and lightCards.ts materialAlbedo: the straight sRGB colour of the ground at height h, face up-component nUp. Every edge is at least one output
+// pixel wide (ah, an: half the screen derivative), so a ramp narrower than a pixel is a one-pixel antialiased line of constant height.
+float matEdge(float v, float from, float to, float a) {
+  return clamp((v - from + a) / (to - from + 2.0 * a), 0.0, 1.0);
+}
+vec3 material(float h, float nUp, float ah, float an) {
+  vec3 c = uMatBase;
+  for (int i = 0; i < ${MATERIAL_RAMPS_MAX}; i++) {
+    if (i >= uMatN) break;
+    c = mix(c, uMatColour[i], matEdge(h, uMatSpan[i].x, uMatSpan[i].y, ah));
+  }
+  if (uMatSteep.w > 0.5) c = mix(c, uMatSteep.rgb, matEdge(-nUp, -0.93, -0.68, an));
+  if (uMatSnow.w > 0.5) c = mix(c, uMatSnow.rgb, matEdge(h, uMatSnowSpan.x, uMatSnowSpan.y, ah) * matEdge(nUp, 0.55, 0.85, an));
+  return c;
+}
+
 // ---- sampleCard: the value of a card at a sub-texel point u (file texels, texel centres at k + 0.5) ----------------------------------------------------
 // The 4x4 taps around the point are fetched by hand (the geometry file's channels are data: the sampler cannot filter them or mask them).
 // Class split: over the 2x2 footprint the nearest tap is the reference and a tap is front when it is no more than occludeLogD behind it; m is the
 // bilinear share of the front taps. Within a class, cubic B-spline weights over the 4x4 (C2, so a band edge is a smooth curve, and the approximating kernel
-// averages out the 8-bit quantisation of the normal); taps of the other class, wall taps (for the normal) and alpha-0 taps weigh nothing, the rest are
-// renormalised by their sum. Albedo is bilinear over the 2x2 and weighted by alpha, so the zeroed colour under alpha 0 does not darken a crest.
-struct Cls { vec3 n; float logD; vec3 albedo; bool wall; bool has; };
+// averages out the 8-bit quantisation of the normal); taps of the other class and alpha-0 taps weigh nothing, the rest are renormalised by their sum. The wall
+// is the bilinear share of wall taps (a wall texel's normal is the face up, so the normal filter needs no wall mask). The height is filtered like the distance.
+struct Cls { vec3 n; float logD; float h; bool wall; bool has; };
 
 float gA[16];
-vec3 gC[16];
+float gH[16];
 vec3 gN[16];
 float gD[16];
 float gWall[16];
@@ -460,15 +515,14 @@ void fetchTaps(ivec2 b) {
     for (int i = 0; i < 4; i++) {
       int k = j * 4 + i;
       ivec2 p = clamp(b + ivec2(i - 1, j - 1), ivec2(0), uSize - ivec2(1));
-      vec4 c = texelFetch(uColour, p, 0);
+      vec4 c = texelFetch(uSurface, p, 0);
       vec4 g = texelFetch(uGeo, p, 0);
       vec2 rt = g.rg * 2.0 - 1.0;
-      float rt2 = dot(rt, rt);
       gA[k] = c.a;
-      gC[k] = c.rgb;
-      gWall[k] = rt2 > WALL_RT2 ? 1.0 : 0.0;
-      gN[k] = vec3(rt, sqrt(max(0.0, 1.0 - rt2)));
-      gD[k] = uLogD.x + g.b * uLogD.y;
+      gH[k] = uHeight.x + (round(c.r * 255.0) * 256.0 + round(c.g * 255.0)) / 65535.0 * uHeight.y;
+      gWall[k] = c.b > 0.5 ? 1.0 : 0.0;
+      gN[k] = vec3(rt, sqrt(max(0.0, 1.0 - dot(rt, rt))));
+      gD[k] = uLogD.x + (128.0 * round(g.b * 255.0) + round(g.a * 255.0) - 128.0) / DIST_MAX * uLogD.y;
     }
   }
 }
@@ -486,12 +540,13 @@ Cls classOf(bool front) {
   Cls o;
   o.n = vec3(0.0, 0.0, 1.0);
   o.logD = uLogD.x;
-  o.albedo = vec3(0.0);
+  o.h = uHeight.x;
   o.wall = false;
   o.has = false;
   float sw = 0.0;
   float sd = 0.0;
-  float sn = 0.0;
+  float sh = 0.0;
+  float sWall = 0.0;
   vec3 nSum = vec3(0.0);
   for (int j = 0; j < 4; j++) {
     for (int i = 0; i < 4; i++) {
@@ -500,19 +555,17 @@ Cls classOf(bool front) {
       float w = gWx[i] * gWy[j];
       sw += w;
       sd += w * gD[k];
-      if (gWall[k] < 0.5) {
-        sn += w;
-        nSum += w * gN[k];
-      }
+      sh += w * gH[k];
+      sWall += w * gWall[k];
+      nSum += w * gN[k];
     }
   }
   if (sw <= 1e-6) return o;
   o.has = true;
   o.logD = sd / sw;
+  o.h = sh / sw;
   float bw = 0.0;
   float wallW = 0.0;
-  float aw = 0.0;
-  vec3 alb = vec3(0.0);
   for (int j = 1; j < 3; j++) {
     for (int i = 1; i < 3; i++) {
       int k = j * 4 + i;
@@ -520,23 +573,21 @@ Cls classOf(bool front) {
       float w = bil(i, j);
       bw += w;
       wallW += w * gWall[k];
-      aw += w * gA[k];
-      alb += w * gA[k] * toLinear(gC[k]);
     }
   }
-  o.wall = bw > 1e-6 ? wallW >= 0.5 * bw : sn <= 1e-6;
+  o.wall = bw > 1e-6 ? wallW >= 0.5 * bw : sWall >= 0.5 * sw;
   // The normal of the class: the normalised average of the unit normals, not an average of the bytes (inferred, not sourced).
   o.n = (o.wall || dot(nSum, nSum) < 1e-8) ? vec3(0.0, 0.0, 1.0) : normalize(nSum);
-  o.albedo = aw > 1e-6 ? alb / aw : vec3(0.0);
   return o;
 }
 
-// The light of a surface (before the ink): its albedo and noise, the relief, the card's own tone, the haze in front of it.
-vec3 shade(Cls k, float lit, float amb, vec3 s, vec3 haze, float psi, float rowFrac) {
+// The light of a surface (before the ink): its material colour at this output pixel and its noise, the relief, the card's own tone, the haze in front of it.
+// fwh and fwn are the screen derivatives of the class's height and up-component, taken by the caller where the flow is uniform.
+vec3 shade(Cls k, float fwh, float fwn, float lit, float amb, vec3 s, vec3 haze, float psi, float rowFrac) {
   float dist = exp(k.logD);
   // The ground's noise is a function of the ground point, dist x (sin psi, cos psi) for the absolute azimuth psi, so it is periodic over the wrap.
   vec2 world = vec2(sin(psi), cos(psi)) * dist;
-  vec3 albedo = k.albedo;
+  vec3 albedo = toLinear(material(k.h, k.n.z, 0.5 * fwh, 0.5 * fwn));
   if (uGround.x > 0.0) albedo *= max(1.0 + uGround.x * (2.0 * fbm(world / 250.0) - 1.0), 0.0);
   float cloud = uGround.y > 0.0 ? 1.0 - uGround.y * smoothstep(0.5, 0.72, fbm(world / 4000.0 + 17.0)) : 1.0;
   float ndl = mix(max(s.z, 0.0), lit, uRelief.x);
@@ -592,7 +643,7 @@ void main() {
   Cls F = classOf(true);
   Cls B = classOf(false);
   if (!B.has) B = F;
-  float a = texture(uColour, u / vec2(uSize)).a;
+  float a = texture(uSurface, u / vec2(uSize)).a;
 
   int col = ((uCol0 + int(floor(u.x))) % uRingW + uRingW) % uRingW;
   vec3 s = texelFetch(uSun, ivec2(col, 0), 0).xyz;
@@ -613,6 +664,10 @@ void main() {
   float creaseB = creaseGrad(B.n);
   float creaseFw = fwidth(creaseF);
   float creaseBw = fwidth(creaseB);
+  float fhF = fwidth(F.h);
+  float fhB = fwidth(B.h);
+  float fnF = fwidth(F.n.z);
+  float fnB = fwidth(B.n.z);
   float wallFw = fwidth(F.wall ? 1.0 : 0.0);
   float wallBw = fwidth(B.wall ? 1.0 : 0.0);
   vec2 dA = vec2(dFdx(a), dFdy(a)) * uScale;
@@ -631,9 +686,9 @@ void main() {
     t = smoothstep(0.5 - fm, 0.5 + fm, m);
   }
   vec3 radiance;
-  if (t >= 1.0) radiance = shade(F, litF, ambF, s, haze, psi, rowFrac);
-  else if (t <= 0.0) radiance = shade(B, litB, ambB, s, haze, psi, rowFrac);
-  else radiance = mix(shade(B, litB, ambB, s, haze, psi, rowFrac), shade(F, litF, ambF, s, haze, psi, rowFrac), t);
+  if (t >= 1.0) radiance = shade(F, fhF, fnF, litF, ambF, s, haze, psi, rowFrac);
+  else if (t <= 0.0) radiance = shade(B, fhB, fnB, litB, ambB, s, haze, psi, rowFrac);
+  else radiance = mix(shade(B, fhB, fnB, litB, ambB, s, haze, psi, rowFrac), shade(F, fhF, fnF, litF, ambF, s, haze, psi, rowFrac), t);
 
   // Ink from the fields, per output pixel, within one texel of its line: the edge of the silhouette (inside it), the front side of a class split, a crease of the normal.
   float px = 1.0 / uScale;
@@ -714,9 +769,9 @@ function bitmapTexture(gl: WebGL2RenderingContext, unit: number, bmp: ImageBitma
   return t;
 }
 
-/** A tile of a card as its two files decoded: the colour with straight alpha and the geometry, each tileW + 2 apron columns by the band's rows. */
+/** A tile of a card as its two files decoded: the surface (straight alpha: its channels are data) and the geometry, each tileW + 2 apron columns by the band's rows. */
 export interface CardBitmaps {
-  colour: ImageBitmap;
+  surface: ImageBitmap;
   geometry: ImageBitmap;
 }
 
@@ -783,11 +838,21 @@ export function createLighter(
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    ['uColour', 'uGeo', 'uSun', 'uSky'].forEach((n, i) => gl.uniform1i(u(n), i));
+    ['uSurface', 'uGeo', 'uSun', 'uSky'].forEach((n, i) => gl.uniform1i(u(n), i));
     gl.uniform1f(u('uScale'), scale);
     gl.uniform1i(u('uRingW'), lit.ringW);
     gl.uniform1f(u('uPlaneH'), lit.planeH);
     gl.uniform2f(u('uLogD'), lit.logDMin, lit.logDSpan);
+    gl.uniform2f(u('uHeight'), lit.hMinM, lit.hSpanM);
+    const { material } = manifest;
+    gl.uniform3f(u('uMatBase'), ...material.base);
+    gl.uniform1i(u('uMatN'), material.ramps.length);
+    const pad = (n: number, v: number[]) => [...v, ...Array<number>(Math.max(0, n - v.length)).fill(0)];
+    gl.uniform2fv(u('uMatSpan'), pad(MATERIAL_RAMPS_MAX * 2, material.ramps.flatMap((r) => [r.fromM, r.toM])));
+    gl.uniform3fv(u('uMatColour'), pad(MATERIAL_RAMPS_MAX * 3, material.ramps.flatMap((r) => [...r.colour])));
+    gl.uniform4f(u('uMatSteep'), ...(material.steep?.colour ?? [0, 0, 0]), material.steep ? 1 : 0);
+    gl.uniform4f(u('uMatSnow'), ...(material.snow?.colour ?? [0, 0, 0]), material.snow ? 1 : 0);
+    gl.uniform2f(u('uMatSnowSpan'), material.snow?.fromM ?? 0, material.snow?.toM ?? 1);
     gl.uniform3f(u('uExt'), ...lit.extinction);
     gl.uniform3f(u('uTSun'), ...lit.key.direct);
     gl.uniform3f(u('uAmbient'), ...lit.key.ambient);
@@ -830,15 +895,15 @@ export function createLighter(
         const entry = manifest.tiles[tile]?.[card];
         if (!entry) throw new Error(`ridge: tile ${tile} holds no card ${card}`);
         if (lost || released) throw new Error('ridge: the lighting context is gone');
-        const { colour, geometry } = bitmaps;
-        const outW = Math.round(colour.width * scale);
-        const outH = Math.round(colour.height * scale);
+        const { surface, geometry } = bitmaps;
+        const outW = Math.round(surface.width * scale);
+        const outH = Math.round(surface.height * scale);
         glCanvas.width = outW;
         glCanvas.height = outH;
         gl.viewport(0, 0, outW, outH);
-        const colourTex = bitmapTexture(gl, 0, colour, gl.LINEAR);
+        const surfaceTex = bitmapTexture(gl, 0, surface, gl.LINEAR); // only its alpha is filtered by the sampler; the rest is fetched by hand
         const geoTex = bitmapTexture(gl, 1, geometry, gl.NEAREST); // its taps are fetched by hand
-        gl.uniform2i(u('uSize'), colour.width, colour.height);
+        gl.uniform2i(u('uSize'), surface.width, surface.height);
         gl.uniform1i(u('uTop'), entry.top);
         gl.uniform1i(u('uCol0'), tile * view.tileW - view.apron);
         gl.uniform2f(
@@ -862,7 +927,7 @@ export function createLighter(
         ctx.drawImage(glCanvas, x0, 0, litW, outH, 0, 0, litW, outH);
         lightMs.push(performance.now() - t0);
         if (lightMs.length > LIGHT_MS_KEPT) lightMs.shift();
-        gl.deleteTexture(colourTex);
+        gl.deleteTexture(surfaceTex);
         gl.deleteTexture(geoTex);
         return canvas;
       },

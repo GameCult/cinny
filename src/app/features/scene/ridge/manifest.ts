@@ -1,11 +1,34 @@
 // The ridge backdrop's one JSON boundary: a static asset between the offline Python baker (scripts/ridge-bake/export.py, whose SCHEMA is the
 // contract) and the page; no daemon state. Main-chunk safe: types, a parser and fetch only. Wire names are snake_case; the parsed manifest is
-// camelCase and its `view` is the View (`view.ts`) the sky and the cards share. Schema 3: the whole 360 degree ring, K G-buffer cards cut into
-// azimuth tiles, each tile two files.
+// camelCase and its `view` is the View (`view.ts`) the sky and the cards share. Schema 4: the whole 360 degree ring, K G-buffer cards cut into
+// azimuth tiles, each tile two files (surface: height, wall, coverage; geometry: normal, log-distance), and the place's authored ground material, which the
+// lighting pass evaluates per output pixel (`lightCards.ts`). No colour is baked.
 import { groundRowsNeeded, type Place, type View } from './view';
 
 /** As export.py MAX_CARDS: the decode budget holds this many. */
 export const MAX_CARDS = 6;
+
+/** The most ramps a material may carry: the size of the shader's uniform arrays (`lightCards.ts`). */
+export const MATERIAL_RAMPS_MAX = 12;
+
+/** The keys a schema 4 manifest may hold at its top level; the baker writes no other (a refused key is a bake this build was not made for). */
+const MANIFEST_KEYS = [
+  'schema', 'baker_version', 'bake_id', 'place', 'view', 'curvature', 'encoding', 'material', 'erosion', 'camera', 'cards', 'tiles', 'bytes', 'attribution',
+];
+
+/** A colour as the material holds it: straight sRGB, 0..1 per channel. */
+export type Rgb = readonly [number, number, number];
+
+/** The place's authored ground material (`places.json`, copied into the manifest; `ridge.py` albedo is its evaluator, `lightCards.ts` materialAlbedo its TS reference). */
+export interface Material {
+  base: Rgb;
+  /** Applied in order: the colour moves toward `colour` as the height goes from `fromM` to `toM`. */
+  ramps: { fromM: number; toM: number; colour: Rgb }[];
+  /** The colour a steep face takes (n_up 0.93 down to 0.68), or null. */
+  steep: { colour: Rgb } | null;
+  /** The colour a flat face takes above `fromM` (full at `toM`; n_up 0.55 up to 0.85), or null. */
+  snow: { fromM: number; toM: number; colour: Rgb } | null;
+}
 
 /** One card's tile: its rows of the plane, the card's distance there, and its two files (names inside the manifest's directory). */
 export interface TileCard {
@@ -14,7 +37,9 @@ export interface TileCard {
   h: number;
   /** exp(median ln d) of the card's solid pixels in the tile's interior, metres. */
   distanceM: number;
-  colour: string;
+  /** Height (16 bits), wall flag and coverage. */
+  surface: string;
+  /** Normal and log-distance. */
   geometry: string;
 }
 
@@ -31,8 +56,12 @@ export interface RidgeManifest {
   /** Display name of the place. */
   name: string;
   view: View;
-  /** How the geometry file's blue channel maps to ln metres: `logD = logDMin + b x (logDMax - logDMin)`, b in 0..1. The red and green channels are the 'rt8' normal. */
-  encoding: { logDMin: number; logDMax: number };
+  /**
+   * How the files map to metres. Geometry: R, G the normal (walls face up), B and A the log-distance, `logD = logDMin + v / (2^DIST_BITS - 1) x (logDMax - logDMin)`
+   * (`decodeLogD`). Surface: R, G the height, `h = hMinM + q / 65535 x (hMaxM - hMinM)` (`decodeHeight`).
+   */
+  encoding: { logDMin: number; logDMax: number; hMinM: number; hMaxM: number };
+  material: Material;
   /**
    * The largest camera offset from the bake centre the cards' linear slide fits, metres (ruling ridge-offset-range-fit): `rMaxM` over every angle of the camera
    * on its circle (the offset-only rotation mode), `rMaxForwardM` with the camera pushed forward along the view direction alone (the modes where the offset
@@ -63,6 +92,12 @@ const num = (x: unknown, path: string): number =>
   typeof x === 'number' && Number.isFinite(x) ? x : fail(path, 'not a number');
 const str = (x: unknown, path: string): string =>
   typeof x === 'string' ? x : fail(path, 'not a string');
+const rgb = (x: unknown, path: string): Rgb => {
+  if (!Array.isArray(x) || x.length !== 3) return fail(path, 'not three numbers');
+  const c = x.map((v, i) => num(v, `${path}[${i}]`));
+  if (c.some((v) => v < 0 || v > 1)) fail(path, 'outside 0..1');
+  return [c[0], c[1], c[2]];
+};
 const numOrNull = (x: unknown, path: string): number | null => (x === null ? null : num(x, path));
 
 /** An IANA zone name Intl knows (the one place besides skyMoment.ts that touches Intl.DateTimeFormat). */
@@ -89,12 +124,13 @@ export function parseIndex(raw: unknown): RidgeIndex {
 /** `dir` is the URL of the directory the manifest was read from; the tile files are read relative to it. */
 export function parseManifest(raw: unknown, dir: string): RidgeManifest {
   const r = rec(raw, 'manifest');
-  if (r.schema !== 3) {
+  if (r.schema !== 4) {
     fail(
       'schema',
-      `must be 3: this build reads ring bakes only, so the deploy holds a stale ridge bake (rebake the place, or redeploy a matching build)`
+      `must be 4: this build reads surface-and-material bakes only, so the deploy holds a stale ridge bake (rebake the place, or redeploy a matching build)`
     );
   }
+  Object.keys(r).forEach((key) => !MANIFEST_KEYS.includes(key) && fail(`manifest.${key}`, 'a key this build does not read'));
   const p = rec(r.place, 'place');
   const v = rec(r.view, 'view');
   const ringW = num(v.ring_w, 'view.ring_w');
@@ -137,7 +173,7 @@ export function parseManifest(raw: unknown, dir: string): RidgeManifest {
         top,
         h,
         distanceM,
-        colour: str(rec(e.colour, `${path}.colour`).file, `${path}.colour.file`),
+        surface: str(rec(e.surface, `${path}.surface`).file, `${path}.surface.file`),
         geometry: str(rec(e.geometry, `${path}.geometry`).file, `${path}.geometry.file`),
       };
     });
@@ -146,10 +182,38 @@ export function parseManifest(raw: unknown, dir: string): RidgeManifest {
     if (grid.every((row) => row[i] === null)) fail(`cards[${i}]`, 'is null in every tile');
   }
   const e = rec(r.encoding, 'encoding');
-  if (e.normal !== 'rt8') fail('encoding.normal', "must be 'rt8'");
+  if (e.normal !== 'rt8-up-walls') fail('encoding.normal', "must be 'rt8-up-walls'");
   const logDMin = num(e.log_d_min, 'encoding.log_d_min');
   const logDMax = num(e.log_d_max, 'encoding.log_d_max');
   if (!(logDMax > logDMin)) fail('encoding', 'log_d_max not above log_d_min');
+  const hMinM = num(e.h_min_m, 'encoding.h_min_m');
+  const hMaxM = num(e.h_max_m, 'encoding.h_max_m');
+  if (!(hMaxM > hMinM)) fail('encoding', 'h_max_m not above h_min_m');
+  const mat = rec(r.material, 'material');
+  if (!Array.isArray(mat.ramps)) fail('material.ramps', 'not a list');
+  const rampList = mat.ramps as unknown[];
+  if (rampList.length > MATERIAL_RAMPS_MAX) fail('material.ramps', `more than ${MATERIAL_RAMPS_MAX}`);
+  const span = (x: Rec, path: string): { fromM: number; toM: number } => {
+    const fromM = num(x.from_m, `${path}.from_m`);
+    const toM = num(x.to_m, `${path}.to_m`);
+    if (!(fromM < toM)) fail(path, 'from_m not below to_m');
+    return { fromM, toM };
+  };
+  const material: Material = {
+    base: rgb(mat.base, 'material.base'),
+    ramps: rampList.map((x, i) => {
+      const q = rec(x, `material.ramps[${i}]`);
+      return { ...span(q, `material.ramps[${i}]`), colour: rgb(q.colour, `material.ramps[${i}].colour`) };
+    }),
+    steep: mat.steep === null ? null : { colour: rgb(rec(mat.steep, 'material.steep').colour, 'material.steep.colour') },
+    snow:
+      mat.snow === null
+        ? null
+        : (() => {
+            const q = rec(mat.snow, 'material.snow');
+            return { ...span(q, 'material.snow'), colour: rgb(q.colour, 'material.snow.colour') };
+          })(),
+  };
   const cam = rec(r.camera, 'camera');
   const rMaxM = num(cam.r_max_m, 'camera.r_max_m');
   if (!(rMaxM > 0)) fail('camera.r_max_m', 'not above 0');
@@ -179,7 +243,8 @@ export function parseManifest(raw: unknown, dir: string): RidgeManifest {
       pxPerDegV: num(v.px_per_deg_v, 'view.px_per_deg_v'),
       horizonRow,
     },
-    encoding: { logDMin, logDMax },
+    encoding: { logDMin, logDMax, hMinM, hMaxM },
+    material,
     camera: { rMaxM, rMaxForwardM },
     cards,
     tiles: grid,

@@ -1,6 +1,6 @@
 // One live ridge scene (tier 'full': the sky plate and the cards on the compositor) filling the window, for a driver to turn and screenshot. Not shipped.
 // `?h=214`  the heading the scene starts at; `?sun=232:22`  the sun's compass azimuth and elevation (degrees); `?sky=night`  the stars of now (sun below the horizon); `?lines=1` the constellation lines.
-// `?speed=6`  degrees a second the view turns (rotation mode 'both'); 0 holds it. The page offers `window.live`: `hold(h)` turns the view by hand, `pose()` is the heading owner's pose now,
+// `?offset=0`  the camera offset from the bake centre, metres (200 by default). `?litScale=2` the lit scale. `?speed=6`  degrees a second the view turns (rotation mode 'both'); 0 holds it. The page offers `window.live`: `hold(h)` turns the view by hand, `pose()` is the heading owner's pose now,
 // `plate()` the sky plate's element and `left()` its left edge and width on the page.
 import { parseManifest } from '../../src/app/features/scene/ridge/manifest';
 import { makePhysicalSky } from '../../src/app/features/scene/ridge/physicalSky';
@@ -34,7 +34,7 @@ async function main() {
   const physical = makePhysicalSky(sun, 0, view);
   const h0 = Number(q.get('h') ?? view.lookAzDeg);
   anchor(view.place.id, h0, performance.now());
-  setCamera({ mode: 'both', speedDegPerS: Number(q.get('speed') ?? 0), offsetM: 200 });
+  setCamera({ mode: 'both', speedDegPerS: Number(q.get('speed') ?? 0), offsetM: Number(q.get('offset') ?? 200) });
   const backdrop = createBackdrop(manifest, physical, litScale(manifest, windowFor(view, innerWidth, innerHeight), deviceScale(), Number(q.get('litScale')) || undefined));
   await backdrop.ensure({ fromDeg: h0 - HFOV_MAX_DEG, toDeg: h0 + HFOV_MAX_DEG });
   const canvas = document.getElementById('c') as HTMLCanvasElement;
