@@ -1,10 +1,12 @@
 // One live ridge scene (tier 'full': the sky plate and the cards on the compositor) filling the window, for a driver to turn and screenshot. Not shipped.
 // `?h=214`  the heading the scene starts at; `?sun=232:22`  the sun's compass azimuth and elevation (degrees); `?sky=night`  the stars of now (sun below the horizon); `?lines=1` the constellation lines.
+// `?relief=0.15&noise=0.35`  the look's groundRelief and groundNoise (DEFAULT_LOOK's otherwise); `?look={"inkScale":0}` any other keys of the look.
 // `?offset=0`  the camera offset from the bake centre, metres (200 by default). `?litScale=2` the lit scale. `?speed=6`  degrees a second the view turns (rotation mode 'both'); 0 holds it. The page offers `window.live`: `hold(h)` turns the view by hand, `pose()` is the heading owner's pose now,
 // `plate()` the sky plate's element and `left()` its left edge and width on the page.
 import { parseManifest } from '../../src/app/features/scene/ridge/manifest';
 import { makePhysicalSky } from '../../src/app/features/scene/ridge/physicalSky';
 import { createBackdrop } from '../../src/app/features/scene/ridge/Backdrop';
+import { createLighter, DEFAULT_LOOK } from '../../src/app/features/scene/ridge/lightCards';
 import { createRidgeScene } from '../../src/app/features/scene/ridge/Ridge';
 import { anchor, hold, poseAt } from '../../src/app/features/scene/ridge/heading';
 import { setCamera } from '../../src/app/features/scene/cameraState';
@@ -38,7 +40,9 @@ async function main() {
   const h0 = Number(q.get('h') ?? view.lookAzDeg);
   anchor(view.place.id, h0, performance.now());
   setCamera({ mode: 'both', speedDegPerS: Number(q.get('speed') ?? 0), offsetM: Number(q.get('offset') ?? 200) });
-  const backdrop = createBackdrop(manifest, physical, litScale(manifest, windowFor(view, innerWidth, innerHeight), deviceScale(), Number(q.get('litScale')) || undefined));
+  const backdrop = createBackdrop(manifest, physical, litScale(manifest, windowFor(view, innerWidth, innerHeight), deviceScale(), Number(q.get('litScale')) || undefined), {
+    lighter: (m, sk, sc) => createLighter(m, sk, { ...DEFAULT_LOOK, groundRelief: Number(q.get('relief') ?? DEFAULT_LOOK.groundRelief), groundNoise: Number(q.get('noise') ?? DEFAULT_LOOK.groundNoise), ...JSON.parse(q.get('look') ?? '{}') }, sc),
+  });
   await backdrop.ensure({ fromDeg: h0 - HFOV_MAX_DEG, toDeg: h0 + HFOV_MAX_DEG });
   const canvas = document.getElementById('c') as HTMLCanvasElement;
   const scene = createRidgeScene({ canvas, tier: 'full', sky: { ...physical.stops, physical }, backdrop, lines: q.get('lines') === '1' });
@@ -47,6 +51,7 @@ async function main() {
   const plate = () => [...host.children].find((c) => c.tagName === 'DIV' && c.firstElementChild?.tagName === 'CANVAS');
   (window as unknown as { live: unknown }).live = {
     scene,
+    backdrop,
     hold: (h: number) => hold(h, performance.now()),
     pose: () => poseAt(performance.now()),
     plate,

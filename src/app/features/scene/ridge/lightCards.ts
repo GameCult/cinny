@@ -65,8 +65,13 @@ export interface RidgeLook {
   cardGradient: number;
   /** Multiplies each ink's darkening: 0 = no lines. */
   inkScale: number;
-  /** Procedural albedo variation (a stand-in for land cover we do not bake): fbm in metres on the ground, so its screen frequency follows distance. 0 = none. */
+  /** Procedural albedo variation (a stand-in for land cover we do not bake): value noise in metres on the ground (`groundDetail`), so its screen frequency follows distance. 0 = none. */
   groundNoise: number;
+  /**
+   * Tilt of the normal the cel bands read by the same ground noise's slope, per output pixel (`groundDetail`): 0 = no tilt. Shading only: no height, silhouette or ink
+   * reads it.
+   */
+  groundRelief: number;
   /** Low-frequency noise darkening of the direct sun (static). 0 = none. */
   cloudShadows: number;
   /** Cel shading: the lit side of the relief (n.s) in this many flat bands instead of Lambert's ramp (0 = Lambert; at most `CEL_MAX`). */
@@ -97,6 +102,7 @@ export const PHYSICAL_LOOK: RidgeLook = {
   cardGradient: 0,
   inkScale: 1,
   groundNoise: 0,
+  groundRelief: 0,
   cloudShadows: 0,
   celBands: 0,
   celSoftness: 0,
@@ -108,6 +114,7 @@ export const PHYSICAL_LOOK: RidgeLook = {
 export const DEFAULT_LOOK: RidgeLook = {
   ...PHYSICAL_LOOK,
   groundNoise: 0.35,
+  groundRelief: 0, // by eye, from the crops of cut-ridge-near-micro-relief
   cloudShadows: 0.5,
   nearWarm: 0.6,
   hazeScale: 2,
@@ -146,6 +153,28 @@ export function celShade(ndl: number, bands: number, softness: number, levels?: 
     const e = i / n;
     const w = softness / 2;
     out += (lv[i] - lv[i - 1]) * (w > 0 ? smooth(e - w, e + w, ndl) : ndl >= e ? 1 : 0);
+  }
+  return out;
+}
+
+/** The ground noise: its first wavelength (m), the factor between octaves, the cap on octaves, and the relief gain per octave (a look constant). */
+export const GROUND_WAVELENGTH_M = 250;
+export const GROUND_LACUNARITY = 2.03;
+export const GROUND_OCTAVES_MAX = 14;
+export const RELIEF_GAIN = 0.8;
+
+/**
+ * The weights of the ground noise's live octaves for a pixel whose footprint on the ground is `fp` metres: octave o (wavelength 250 / 2.03^o) weighs
+ * smoothstep(2 fp, 4 fp, wavelength): whole while a period spans four pixels, gone at two (frequency clamping, Norton, Rockwood and Skolmoski 1982). The list stops at the
+ * first zero weight or at `GROUND_OCTAVES_MAX`. The shader's `groundDetail` is the same loop; this is its test oracle.
+ */
+export function groundOctaveWeights(fp: number): number[] {
+  const f = Math.max(fp, 1e-4);
+  const out: number[] = [];
+  for (let o = 0; o < GROUND_OCTAVES_MAX; o += 1) {
+    const w = smooth(2 * f, 4 * f, GROUND_WAVELENGTH_M / GROUND_LACUNARITY ** o);
+    if (w <= 0) break;
+    out.push(w);
   }
   return out;
 }
@@ -360,6 +389,7 @@ uniform vec3 uHazeTint;
 uniform vec2 uDist; // nearWarm, contrastByDistance
 uniform vec2 uCard; // value of this card, gradient
 uniform vec2 uGround; // groundNoise, cloudShadows
+uniform float uGroundRelief; // the tilt of the normal the light reads by the ground noise's slope (0 = none)
 uniform vec4 uCel; // bands (0 = Lambert), softness, ambientAway, ambientEdge
 uniform float uBandLevels[${CEL_MAX}];
 out vec4 outColor;
@@ -368,6 +398,9 @@ const float PI = 3.14159265358979;
 const vec3 NEAR_WARM = vec3(1.0, 0.82, 0.62);
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const float DIST_MAX = ${glsl(2 ** DIST_BITS - 1)};
+const float GROUND_L0 = ${glsl(GROUND_WAVELENGTH_M)};
+const float GROUND_LAC = ${glsl(GROUND_LACUNARITY)};
+const float RELIEF_GAIN = ${glsl(RELIEF_GAIN)};
 ${[0, 1, 2]
   .map((i) => `const vec3 IN_R${i} = vec3(${ACES_IN[i].map(glsl).join(', ')});`)
   .join('\n')}
@@ -450,17 +483,59 @@ float hash2(vec2 p) {
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }
-float vnoise(vec2 p) {
+// Value noise and its derivative with respect to p (the smoothstep interpolant differentiated, as in Quilez's derivative noise). wrap > 0 wraps the lattice
+// cell so hash2 keeps its precision at the fine octaves (a repeat of wrap cells of the octave's own wavelength).
+vec3 vnoiseD(vec2 p, float wrap) {
   vec2 i = floor(p);
   vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+  if (wrap > 0.0) i = mod(i, wrap);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+  float a = hash2(i);
+  float b = hash2(i + vec2(1.0, 0.0));
+  float c = hash2(i + vec2(0.0, 1.0));
+  float d = hash2(i + vec2(1.0, 1.0));
+  float k = a - b - c + d;
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * vec2(b - a + k * u.y, c - a + k * u.x));
 }
-float fbm(vec2 p) {
+// The cloud shadows' four octaves of the same noise.
+float cloudNoise(vec2 p) {
   float a = 0.5;
   float sum = 0.0;
-  for (int i = 0; i < 4; i++) { sum += a * vnoise(p); p *= 2.03; a *= 0.5; }
+  for (int i = 0; i < 4; i++) { sum += a * vnoiseD(p, 0.0).x; p *= GROUND_LAC; a *= 0.5; }
   return sum / 0.9375;
+}
+// The ground's texture at a ground point (metres east and north) seen by a pixel whose footprint there is fp metres (lightCards.ts groundOctaveWeights): octaves of value
+// noise from 250 m down, each weighed out as its period shrinks to four pixels. x is the albedo factor (a zero-mean deviation, so a lost octave never darkens the
+// ground), yz the slope of the noise's height in world axes (east, north): the noise gradient per octave, gain RELIEF_GAIN^o, times groundRelief.
+vec3 groundDetail(vec2 world, float fp) {
+  fp = max(fp, 1e-4);
+  vec2 p = world / GROUND_L0;
+  float l = GROUND_L0;
+  float a = 0.5 / 0.9375;
+  float rg = 1.0;
+  float dev = 0.0;
+  vec2 g = vec2(0.0);
+  for (int o = 0; o < ${GROUND_OCTAVES_MAX}; o++) {
+    float w = smoothstep(2.0 * fp, 4.0 * fp, l);
+    if (w <= 0.0) break;
+    vec3 v = vnoiseD(p, o < 4 ? 0.0 : 512.0);
+    dev += a * w * (v.x - 0.5);
+    if (uGroundRelief > 0.0) g += rg * w * v.yz;
+    p *= GROUND_LAC;
+    l /= GROUND_LAC;
+    a *= 0.5;
+    rg *= RELIEF_GAIN;
+  }
+  return vec3(uGround.x > 0.0 ? max(1.0 + uGround.x * 2.0 * dev, 0.0) : 1.0, uGroundRelief * g);
+}
+// The normal the light reads: the field normal tilted by the ground noise's slope in the column frame (r along the ray, t across it towards increasing azimuth).
+// Walls keep their face; no relief leaves n exactly. The crease ink reads the field normal, never this.
+vec3 groundNormal(vec3 n, bool wall, vec2 slope, float psi) {
+  if (uGroundRelief <= 0.0 || wall) return n;
+  vec2 r = vec2(sin(psi), cos(psi));
+  vec2 t = vec2(cos(psi), -sin(psi));
+  return normalize(n / max(n.z, 0.2) - vec3(dot(slope, r), dot(slope, t), 0.0));
 }
 
 // The ambient is coarse too: surfaces facing the sky keep it whole, the rest keep a fraction; the step's edge is one output pixel at least.
@@ -582,14 +657,13 @@ Cls classOf(bool front) {
 }
 
 // The light of a surface (before the ink): its material colour at this output pixel and its noise, the relief, the card's own tone, the haze in front of it.
-// fwh and fwn are the screen derivatives of the class's height and up-component, taken by the caller where the flow is uniform.
-vec3 shade(Cls k, float fwh, float fwn, float lit, float amb, vec3 s, vec3 haze, float psi, float rowFrac) {
+// fwh and fwn are the screen derivatives of the class's height and up-component, taken by the caller where the flow is uniform; gAlb is its ground-noise albedo factor.
+vec3 shade(Cls k, float fwh, float fwn, float gAlb, float lit, float amb, vec3 s, vec3 haze, float psi, float rowFrac) {
   float dist = exp(k.logD);
-  // The ground's noise is a function of the ground point, dist x (sin psi, cos psi) for the absolute azimuth psi, so it is periodic over the wrap.
+  // The ground point is dist x (sin psi, cos psi) for the absolute azimuth psi, so the ground's noise is periodic over the wrap.
   vec2 world = vec2(sin(psi), cos(psi)) * dist;
-  vec3 albedo = toLinear(material(k.h, k.n.z, 0.5 * fwh, 0.5 * fwn));
-  if (uGround.x > 0.0) albedo *= max(1.0 + uGround.x * (2.0 * fbm(world / 250.0) - 1.0), 0.0);
-  float cloud = uGround.y > 0.0 ? 1.0 - uGround.y * smoothstep(0.5, 0.72, fbm(world / 4000.0 + 17.0)) : 1.0;
+  vec3 albedo = toLinear(material(k.h, k.n.z, 0.5 * fwh, 0.5 * fwn)) * gAlb;
+  float cloud = uGround.y > 0.0 ? 1.0 - uGround.y * smoothstep(0.5, 0.72, cloudNoise(world / 4000.0 + 17.0)) : 1.0;
   float ndl = mix(max(s.z, 0.0), lit, uRelief.x);
   vec3 radiance = albedo * (uTSun * ndl * cloud + uAmbient * mix(1.0, amb, uRelief.x)) / PI;
   float dn = clamp((k.logD - uLogD.x) / uLogD.y, 0.0, 1.0);
@@ -642,6 +716,7 @@ void main() {
   float m = mAll > 1e-6 ? mFront / mAll : 1.0;
   Cls F = classOf(true);
   Cls B = classOf(false);
+  bool splitB = B.has;
   if (!B.has) B = F;
   float a = texture(uSurface, u / vec2(uSize)).a;
 
@@ -656,10 +731,19 @@ void main() {
 
   // Everything that takes a screen derivative is read here, before the first branch that differs between pixels.
   bool celOn = uCel.x > 0.5;
-  float litF = celOn ? cel(dot(F.n, s)) : max(dot(F.n, s), 0.0);
-  float litB = celOn ? cel(dot(B.n, s)) : max(dot(B.n, s), 0.0);
-  float ambF = celOn ? ambientStep(F.n) : 1.0;
-  float ambB = celOn ? ambientStep(B.n) : 1.0;
+  // The ground's texture per output pixel: the ground point of each class from its filtered distance, its footprint from the screen derivative of that point.
+  vec2 worldF = vec2(sin(psi), cos(psi)) * exp(F.logD);
+  vec2 worldB = vec2(sin(psi), cos(psi)) * exp(B.logD);
+  float fpF = max(length(dFdx(worldF)), length(dFdy(worldF)));
+  float fpB = max(length(dFdx(worldB)), length(dFdy(worldB)));
+  vec3 gdF = groundDetail(worldF, fpF);
+  vec3 gdB = splitB ? groundDetail(worldB, fpB) : gdF;
+  vec3 nF = groundNormal(F.n, F.wall, gdF.yz, psi);
+  vec3 nB = splitB ? groundNormal(B.n, B.wall, gdB.yz, psi) : nF;
+  float litF = celOn ? cel(dot(nF, s)) : max(dot(nF, s), 0.0);
+  float litB = celOn ? cel(dot(nB, s)) : max(dot(nB, s), 0.0);
+  float ambF = celOn ? ambientStep(nF) : 1.0;
+  float ambB = celOn ? ambientStep(nB) : 1.0;
   float creaseF = creaseGrad(F.n);
   float creaseB = creaseGrad(B.n);
   float creaseFw = fwidth(creaseF);
@@ -686,9 +770,9 @@ void main() {
     t = smoothstep(0.5 - fm, 0.5 + fm, m);
   }
   vec3 radiance;
-  if (t >= 1.0) radiance = shade(F, fhF, fnF, litF, ambF, s, haze, psi, rowFrac);
-  else if (t <= 0.0) radiance = shade(B, fhB, fnB, litB, ambB, s, haze, psi, rowFrac);
-  else radiance = mix(shade(B, fhB, fnB, litB, ambB, s, haze, psi, rowFrac), shade(F, fhF, fnF, litF, ambF, s, haze, psi, rowFrac), t);
+  if (t >= 1.0) radiance = shade(F, fhF, fnF, gdF.x, litF, ambF, s, haze, psi, rowFrac);
+  else if (t <= 0.0) radiance = shade(B, fhB, fnB, gdB.x, litB, ambB, s, haze, psi, rowFrac);
+  else radiance = mix(shade(B, fhB, fnB, gdB.x, litB, ambB, s, haze, psi, rowFrac), shade(F, fhF, fnF, gdF.x, litF, ambF, s, haze, psi, rowFrac), t);
 
   // Ink from the fields, per output pixel, within one texel of its line: the edge of the silhouette (inside it), the front side of a class split, a crease of the normal.
   float px = 1.0 / uScale;
@@ -876,6 +960,7 @@ export function createLighter(
     gl.uniform3f(u('uHazeTint'), ...look.hazeTint);
     gl.uniform2f(u('uDist'), look.nearWarm, look.contrastByDistance);
     gl.uniform2f(u('uGround'), look.groundNoise, look.cloudShadows);
+    gl.uniform1f(u('uGroundRelief'), look.groundRelief);
     gl.uniform4f(u('uCel'), look.celBands, look.celSoftness, look.celAmbientAway, look.celAmbientEdge);
     gl.uniform1fv(u('uBandLevels'), celLevels(look.celBands, look.celBandLevels));
     gl.uniform2i(u('uSkySize'), SKY_LUT.w, SKY_LUT.h);

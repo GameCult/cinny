@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -19,6 +19,8 @@ import {
   sunColumns,
   sunInColumn,
   materialAlbedo,
+  groundOctaveWeights,
+  GROUND_OCTAVES_MAX,
 } from './lightCards';
 import type { Material } from './manifest';
 import type { RidgeLook } from './lightCards';
@@ -416,6 +418,7 @@ describe('the look reaches the shader', () => {
       cardGradient: 0.3,
       inkScale: 0,
       groundNoise: 0.4,
+      groundRelief: 0.2,
       cloudShadows: 0.6,
     });
     expect(u.uRelief).toEqual([0.15, 1]);
@@ -425,6 +428,7 @@ describe('the look reaches the shader', () => {
     expect(u.uCard).toEqual([1, 0.3]); // a single card sits at the centre of the tone steps
     expect(u.uInkScale).toEqual([0]);
     expect(u.uGround).toEqual([0.4, 0.6]);
+    expect(u.uGroundRelief).toEqual([0.2]);
   });
 
   it('scales the haze optical depth and the ambient light, and moves the sun cut-off', () => {
@@ -578,5 +582,123 @@ describe('the card sampled per output pixel', () => {
     expect(FRAGMENT).not.toContain('for (int k = 0; k < 4; k++)');
     expect(FRAGMENT).not.toContain('ivec2 dirs');
     expect(FRAGMENT).not.toContain('Geo geoAt');
+  });
+});
+
+describe('the ground texture per output pixel', () => {
+  it('weighs an octave out as its period shrinks to four pixels, and stops at the cap', () => {
+    const L = (o: number) => 250 / 2.03 ** o;
+    const w = groundOctaveWeights(0.001);
+    expect(w).toHaveLength(GROUND_OCTAVES_MAX);
+    expect(GROUND_OCTAVES_MAX).toBe(14);
+    expect(w.every((x) => x === 1)).toBe(true); // a 1 mm pixel keeps all 14: the finest period, 25 mm, is 25 pixels
+    expect(w[0]).toBe(1);
+    // whole at L >= 4 fp, gone at L <= 2 fp, between them strictly inside (0, 1) and falling with the period
+    [0.003, 0.05, 0.7, 4, 30, 110].forEach((fp) => {
+      const ws = groundOctaveWeights(fp);
+      ws.forEach((x, o) => {
+        if (L(o) >= 4 * fp) expect(x).toBe(1);
+        else expect(x).toBeGreaterThan(0);
+        if (o > 0) expect(x).toBeLessThanOrEqual(ws[o - 1]);
+      });
+      if (ws.length < GROUND_OCTAVES_MAX) expect(L(ws.length)).toBeLessThanOrEqual(2 * fp);
+    });
+    // at a 30 m footprint only the first three octaves are live (the third at 60.7 m barely)
+    const far = groundOctaveWeights(30);
+    expect(far).toHaveLength(3);
+    expect(far[0]).toBe(1);
+    expect(far[1]).toBe(1);
+    expect(far[2]).toBeGreaterThan(0);
+    expect(far[2]).toBeLessThan(0.01);
+    expect(groundOctaveWeights(1e9)).toHaveLength(0);
+  });
+
+  // A JS port of the shader's hash2 and vnoiseD, to check the analytic derivative against finite differences of the value (the port is pinned to the shader by text below).
+  const fract = (x: number) => x - Math.floor(x);
+  const hash2 = (x: number, y: number) => {
+    let px = fract(x * 123.34);
+    let py = fract(y * 456.21);
+    const d = px * (px + 45.32) + py * (py + 45.32);
+    px += d;
+    py += d;
+    return fract(px * py);
+  };
+  const vnoiseD = (x: number, y: number): [number, number, number] => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const dux = 6 * fx * (1 - fx);
+    const duy = 6 * fy * (1 - fy);
+    const a = hash2(ix, iy);
+    const b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1);
+    const d = hash2(ix + 1, iy + 1);
+    const k = a - b - c + d;
+    return [a + (b - a) * ux + (c - a) * uy + k * ux * uy, dux * (b - a + k * uy), duy * (c - a + k * ux)];
+  };
+  it("takes vnoiseD's derivative to be the finite difference of its value", () => {
+    expect(FRAGMENT).toContain('vec2 du = 6.0 * f * (1.0 - f);');
+    expect(FRAGMENT).toContain('return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * vec2(b - a + k * u.y, c - a + k * u.x));');
+    const h = 1e-6;
+    let worst = 0;
+    for (let i = 0; i < 400; i += 1) {
+      const x = 17.3 + i * 0.37; // within cells, never on a lattice line (the derivative is continuous there but the finite difference straddles)
+      const y = 5.1 + i * 0.211;
+      const [, gx, gy] = vnoiseD(x, y);
+      const fx = (vnoiseD(x + h, y)[0] - vnoiseD(x - h, y)[0]) / (2 * h);
+      const fy = (vnoiseD(x, y + h)[0] - vnoiseD(x, y - h)[0]) / (2 * h);
+      worst = Math.max(worst, Math.abs(gx - fx), Math.abs(gy - fy));
+    }
+    expect(worst).toBeLessThan(1e-5);
+  });
+
+  it('takes the footprint from the screen derivative of the filtered ground point, before the first branch that differs between pixels', () => {
+    const fp = FRAGMENT.indexOf('float fpF = max(length(dFdx(worldF)), length(dFdy(worldF)));');
+    expect(fp).toBeGreaterThan(0);
+    expect(FRAGMENT).toContain('vec2 worldF = vec2(sin(psi), cos(psi)) * exp(F.logD);');
+    expect(fp).toBeLessThan(FRAGMENT.indexOf('if (a <= 0.0) {'));
+    expect(FRAGMENT).toContain('vec3 gdF = groundDetail(worldF, fpF);');
+  });
+
+  it('lights by the textured normal and inks by the field normal', () => {
+    expect(FRAGMENT).toContain('float litF = celOn ? cel(dot(nF, s)) : max(dot(nF, s), 0.0);');
+    expect(FRAGMENT).toContain('float ambF = celOn ? ambientStep(nF) : 1.0;');
+    expect(FRAGMENT).toContain('float creaseF = creaseGrad(F.n);');
+    expect(FRAGMENT).toContain('float creaseB = creaseGrad(B.n);');
+    expect(FRAGMENT).not.toMatch(/creaseGrad\(n[FB]\)/);
+    expect(FRAGMENT).not.toMatch(/creaseGrad\(groundNormal/);
+    // the silhouette and the class split read no texture either: their fields are the card's own
+    expect(FRAGMENT).toContain('float de = (a - 0.5) / max(length(dA), 1e-6);');
+    expect(FRAGMENT).toContain('float dm = (m - 0.5) / max(length(dM), 1e-6);');
+  });
+
+  it('leaves the normal exactly as it is at no relief and on a wall, and tilts it in the column frame otherwise', () => {
+    expect(FRAGMENT).toContain('if (uGroundRelief <= 0.0 || wall) return n;');
+    expect(FRAGMENT).toContain('vec2 t = vec2(cos(psi), -sin(psi));');
+    expect(FRAGMENT).toContain('return normalize(n / max(n.z, 0.2) - vec3(dot(slope, r), dot(slope, t), 0.0));');
+  });
+
+  it('has no fixed four-octave fbm: the albedo is the deviation of the live octaves and the cloud shadows take four of the same noise', () => {
+    expect(FRAGMENT).not.toContain('fbm(');
+    expect(FRAGMENT).not.toContain('fbm(world / 250.0)');
+    expect(FRAGMENT).toContain('float w = smoothstep(2.0 * fp, 4.0 * fp, l);'); // the octave's weight, as groundOctaveWeights
+    expect(FRAGMENT).toContain('dev += a * w * (v.x - 0.5);');
+    expect(FRAGMENT).toContain('smoothstep(0.5, 0.72, cloudNoise(world / 4000.0 + 17.0))');
+    expect(FRAGMENT).toContain('for (int i = 0; i < 4; i++) { sum += a * vnoiseD(p, 0.0).x;');
+    expect(FRAGMENT).toContain('float a = 0.5 / 0.9375;');
+  });
+
+  it('does not bake the texture', () => {
+    const bake = join(__dirname, '../../../../../scripts/ridge-bake');
+    readdirSync(bake)
+      .filter((n) => /\.(py|md|json)$/.test(n))
+      .forEach((f) => expect(readFileSync(join(bake, f), 'utf8')).not.toContain('groundDetail'));
+  });
+
+  it('carries no relief by default', () => {
+    expect(PHYSICAL_LOOK.groundRelief).toBe(0);
   });
 });
