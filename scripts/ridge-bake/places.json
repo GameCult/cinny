@@ -834,8 +834,8 @@
     28.2
    ],
    "erosion": {
-    "amplitude_m": 8,
-    "cell_m": 240,
+    "amplitude_m": 16,
+    "cell_m": 160,
     "octaves": 6,
     "gully_weight": 0.5,
     "detail": 1.5,
