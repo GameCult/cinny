@@ -1,16 +1,18 @@
 """Ridge baker: the ray march of a place, cut into K+1 layered-depth G-buffer cards by K authored seams (places.json), no painter, no sun.
 Offline baker for the ridge backdrop (scripts/ridge-bake); export.py drives it.
 
-  load_preset(id) -> configure()  : observer, tiles, mosaic origin, ring radius, rest azimuth, card splits and prefilter from places.json
-  stage0(detail)                   : ray march of all 6400 azimuth columns (curvature+refraction), optional authored sub-DEM foreground detail, cached
-  prefilter(d, h, sigma_m)         : Gaussian low-pass of the sampled heights (along each ray, across rays at equal distance), angles recomputed with elev
+  load_preset(id) -> configure()  : observer, tiles, surface origin, ring radius, rest azimuth, card splits and prefilter from places.json
+  surface(lat, lon, E, N, F)       : the one height function every sample reads: cubic(M') plus the erosion delta of the helper (erosion/), band-limited to the footprint F of the sample
+  stage0()                         : ray march of all 6400 azimuth columns (curvature+refraction) through surface(), cached
+  prefilter(d, h, sigma_m)         : Gaussian low-pass of the sampled heights (along each ray, across rays at equal distance); the caller applies elev
   set_view(skyline)                : authored Y mapping from the march skyline of the whole ring: angle -> row, see set_view
   ring_cols(a, c0, n)              : n columns of the ring from column c0, periodic (the tile cut)
   coverage(d, a) / seams(cov, ..)  : visible rows per log-distance bin; one forward-energy seam per authored split, per column, periodic round the ring
-  normals(d, h) / cards(...)       : per-sample normals; the K+1 cards (coverage, distance, normal, albedo), each cropped to its band of rows
+  normals(d, h) / cards(...)       : per-sample normals; the K+1 cards (coverage, distance, normal, height), each cropped to its band of rows
+  mosaic(p)                        : the survey (GLO-30 tiles) as one float32 array: the terrain every later stage reads, through cubic
 Vertical exaggeration is AUTHORED and derived per view by set_view (printed on the page).  The client owns lighting, haze and ink (ruling ridge-cards-runtime-lit)."""
 import sys, time, math, json
-import os, hashlib
+import os, hashlib, subprocess, tempfile
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,6 +30,7 @@ HPX_DEG = W / 360.0
 H = 600                                # frame rows
 COLW = math.radians(360.0 / W)
 R_EARTH, KREF = 6371000.0, 0.13
+KERNEL = 'catmull-rom'                 # the DEM sampling kernel of the march (cubic): part of the ray cache key
 
 P = {}                                 # configured preset
 rowang = np.zeros(H); PXDEG_V = 100.0; TOP_DEG = 2.6; BOTTOM_DEG = -3.4
@@ -42,6 +45,9 @@ def load_preset(pid, path=Path(__file__).resolve().parent / 'places.json'):
     if not isinstance(tz, str) or not tz: raise Refusal(f"preset {pid}: tz is required (an IANA time zone name such as Europe/Vienna)")
     try: ZoneInfo(tz)
     except (ZoneInfoNotFoundError, ValueError, OSError): raise Refusal(f"preset {pid}: tz {tz!r} is not a time zone the system knows")
+    if 'ground_override_m' in p: raise Refusal(f"preset {pid}: ground_override_m is gone: the eye stands eye_h_m above the final surface at the observer, never at a stored altitude")
+    if 'relief' in p: raise Refusal(f"preset {pid}: relief is gone (ruling sculptor-out): the terrain is the survey plus erosion")
+    canon_erosion(p.get('erosion'))
     return p
 
 # ====================================================================== configuration, DEM
@@ -59,12 +65,17 @@ def cache_key(*parts):
     h = hashlib.sha256()
     for q in parts: h.update(q.tobytes() if isinstance(q, np.ndarray) else repr(q).encode()); h.update(b'|')
     return h.hexdigest()[:12]
-def mosaic_key(p): return cache_key('mosaic.v1', sorted(tiles_for(p)), 3600)
 
+# ====================================================================== the terrain surface: the survey, one array every later stage reads through surface()
+STATS = {}
 _mos = {}
+def _survey_key(p): return cache_key('mosaic.v3', sorted(tiles_for(p)), 3600)
+def cell_m(p):
+    """(north-south, east-west) post spacing in metres of a preset's mosaic at its latitude: 21 m east-west against 31 m north-south at 47 N."""
+    cy = 111320.0 / 3600.0; return cy, cy * math.cos(math.radians(p['lat']))
 def mosaic(p):
-    """Tile grid covering the circle (bounding rows/cols), cached as .npy per preset.  Missing tiles (open sea has no GLO-30 tile) are zero."""
-    key = (p['id'], mosaic_key(p))
+    """The survey: the GLO-30 tiles covering the circle (bounding rows and columns) as one float32 array, cached as .npy per preset under cache_key('mosaic.v3', tiles, 3600); returns (array, lat_top, lon_left).  Missing tiles (open sea has no GLO-30 tile) are zero.  The one terrain array: surface() reads it through cubic and adds the erosion delta."""
+    key = (p['id'], _survey_key(p))
     if key in _mos: return _mos[key]
     ts = tiles_for(p); las = [t[0] for t in ts]; los = [t[1] for t in ts]; lat_top = max(las) + 1; lon_left = min(los)
     c = B / f"mosaic-{p['id']}-{key[1]}.npy"
@@ -76,18 +87,81 @@ def mosaic(p):
         m = np.concatenate(rows, axis=0).astype(np.float32); np.save(c, m)
     _mos[key] = (m, lat_top, lon_left); return _mos[key]
 
-def bil(a, lat_top, lon_left, lat, lon):
-    y = (lat_top - lat) * 3600 - 0.5; x = (lon - lon_left) * 3600 - 0.5
-    y0 = np.clip(np.floor(y).astype(int), 0, a.shape[0] - 2); x0 = np.clip(np.floor(x).astype(int), 0, a.shape[1] - 2)
-    fy = np.clip(y - y0, 0, 1); fx = np.clip(x - x0, 0, 1)
-    return (a[y0, x0] * (1 - fx) * (1 - fy) + a[y0, x0 + 1] * fx * (1 - fy) + a[y0 + 1, x0] * (1 - fx) * fy + a[y0 + 1, x0 + 1] * fx * fy)
+def cubic(a, lat_top, lon_left, lat, lon, grad=False):
+    """Catmull-Rom bicubic sample of the grid a (16 taps) at lat, lon (arrays of one shape): it passes through every post and its gradient is continuous across cell edges (a bilinear read creases at every 30 m cell).  Taps beyond the grid replicate the edge.
+    grad=True returns (h, dh/dE, dh/dN): the analytic derivative of the same 16 taps, per metre east and north, with the post spacing cell_m(P) (the grid rows run north to south)."""
+    y = (lat_top - np.asarray(lat, np.float64)) * 3600 - 0.5; x = (np.asarray(lon, np.float64) - lon_left) * 3600 - 0.5
+    y0 = np.floor(y); x0 = np.floor(x); fy = y - y0; fx = x - x0; y0 = y0.astype(int); x0 = x0.astype(int)
+    w = lambda f: (0.5 * (-f ** 3 + 2 * f ** 2 - f), 0.5 * (3 * f ** 3 - 5 * f ** 2 + 2), 0.5 * (-3 * f ** 3 + 4 * f ** 2 + f), 0.5 * (f ** 3 - f ** 2)); wy, wx = w(fy), w(fx); out = 0.0
+    if grad: dw = lambda f: (0.5 * (-3 * f ** 2 + 4 * f - 1), 0.5 * (9 * f ** 2 - 10 * f), 0.5 * (-9 * f ** 2 + 8 * f + 1), 0.5 * (3 * f ** 2 - 2 * f)); dwy, dwx = dw(fy), dw(fx); gx = gy = 0.0
+    for j in range(4):
+        yi = np.clip(y0 + j - 1, 0, a.shape[0] - 1)
+        for i in range(4):
+            t = a[yi, np.clip(x0 + i - 1, 0, a.shape[1] - 1)]; out = out + wy[j] * wx[i] * t
+            if grad: gx = gx + wy[j] * dwx[i] * t; gy = gy + dwy[j] * wx[i] * t
+    if not grad: return out
+    cy, cx = cell_m(P); return out, gx / cx, -gy / cy
+
+# ====================================================================== erosion detail: Johansen's erosion filter over CultMath Phacelle, in a .NET helper (cut-ridge-erosion-detail)
+EROSION_VERSION = 1                    # bump with any change of the helper's behaviour that its source sha does not show: it is part of rays_key
+EROSION_KNOBS = dict(amplitude_m=0.0, cell_m=240.0, octaves=6, gully_weight=0.5, detail=1.5, fade_low_m=None, fade_high_m=None)
+EROSION_OCTAVES_MAX = 8
+FAR_FLOOR_M = 2.5                      # the far march's step floor: one schedule for every place, erosion on or off (ruling far-floor-2-5m: the erosion band limit scales with the step, so a finer floor lets the finer gullies in near the clip and shrinks the sawtooth at steep face feet)
+HELPER_DLL = Path(__file__).resolve().parent / 'erosion' / 'out' / 'RidgeErosion.dll'
+CHUNK = 1 << 20                        # points per cubic() call of surface()
+def canon_erosion(e):
+    """The canonical knob dict of a places.json `erosion` object, or None for the identity: absent, or amplitude_m 0.  Knobs in metres, every one a look knob tuned by eye on the sheets: amplitude_m = the height of the first octave's gullies (stacking octaves reach about it), cell_m = the wavelength scale of the first octave (octave o has cell cell_m / 2^o and stripes 1 / 0.7 of that), octaves = the cap (at most 8; the footprint of the sample stops it earlier), gully_weight, detail = the published filter's, fade_low_m / fade_high_m = the altitudes the gullies fade towards valleys (-1) and peaks (+1) between.  Unknown keys, negatives, octaves above 8 and fade_high_m <= fade_low_m are a Refusal."""
+    if e is None: return None
+    if not isinstance(e, dict): raise Refusal("erosion must be an object of knobs or absent")
+    bad = sorted(set(e) - set(EROSION_KNOBS))
+    if bad: raise Refusal(f"erosion: unknown knob {', '.join(bad)} (known: {', '.join(EROSION_KNOBS)})")
+    k = dict(EROSION_KNOBS, **e)
+    for n, v in k.items():
+        if v is None and n in ('fade_low_m', 'fade_high_m'): continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0: raise Refusal(f"erosion.{n} must be a number of at least 0, not {v!r}")
+    if k['amplitude_m'] == 0: return None
+    if k['cell_m'] <= 0 or int(k['octaves']) != k['octaves'] or not 1 <= k['octaves'] <= EROSION_OCTAVES_MAX: raise Refusal(f"erosion: cell_m must be above 0 and octaves a whole number from 1 to {EROSION_OCTAVES_MAX}")
+    if k['fade_low_m'] is None or k['fade_high_m'] is None or k['fade_high_m'] <= k['fade_low_m']: raise Refusal("erosion: fade_low_m and fade_high_m are required, fade_high_m above fade_low_m")
+    return {n: int(v) if n == 'octaves' else float(v) for n, v in k.items()}
+
+_HV = {}
+def helper_version():
+    """{cultmath_commit, source_sha256} of the built helper (its --version), part of rays_key; a missing helper is a Refusal (the identity case never asks)."""
+    if 'v' not in _HV:
+        if not HELPER_DLL.exists(): raise Refusal(f"the erosion helper is not built ({HELPER_DLL}): run scripts/ridge-bake/erosion/build.sh with CULTLIB_DIR at the commit in erosion/CULTMATH_PIN")
+        _HV['v'] = json.loads(subprocess.run(['dotnet', str(HELPER_DLL), '--version'], capture_output=True, text=True, check=True).stdout)
+    return _HV['v']
+def erode(E, N, h, gE, gN, F, k):
+    """The erosion height delta (m, float64, the shape of h) of samples at E, N metres east and north of the observer on ground of height h with slope gE, gN and footprint F (m), k = canon_erosion: one helper call.  Rows (E, N, h, dh/dE, dh/dN, F) float32 in, one float32 per row out."""
+    helper_version(); shp = np.shape(h); n = int(np.prod(shp)); rows = np.empty((n, 6), np.float32)
+    for c, x in enumerate((E, N, h, gE, gN, F)): rows[:, c] = np.broadcast_to(np.asarray(x), shp).reshape(-1)
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(dir=B) as td:
+        fi, fo = os.path.join(td, 'in.f32'), os.path.join(td, 'out.f32'); rows.tofile(fi); del rows
+        r = subprocess.run(['dotnet', str(HELPER_DLL), '--knobs', json.dumps(k, sort_keys=True), fi, fo], capture_output=True, text=True)
+        if r.returncode: raise RuntimeError(f"erosion helper failed ({r.returncode}): {r.stderr[-400:]}")
+        d = np.fromfile(fo, np.float32)
+    st = json.loads(r.stderr.strip().splitlines()[-1]); S = STATS
+    S['erosion_s'] = S.get('erosion_s', 0.0) + time.time() - t0; S['erosion_helper_s'] = S.get('erosion_helper_s', 0.0) + st['seconds']; S['erosion_calls'] = S.get('erosion_calls', 0) + st['phacelle_calls']; S['erosion_active'] = S.get('erosion_active', 0) + st['active']; S['erosion_samples'] = S.get('erosion_samples', 0) + st['samples']
+    return d.astype(np.float64).reshape(shp)
+
+def surface(lat, lon, E, N, F):
+    """The final terrain surface at lat, lon (arrays of one shape; E, N the same points in metres east and north of the observer, F their footprint in metres: the march's own step): the one height every sample and the eye stands on reads.  It is the Catmull-Rom (cubic) read of the generalised mosaic M' plus, where the place has erosion knobs, the helper's band-limited gully delta (cubic's analytic gradient steers the gullies; the helper never reads the DEM).  Without erosion it is cubic() exactly."""
+    m, lt, ll = mosaic(P); k = canon_erosion(P.get('erosion')); lat, lon = np.broadcast_arrays(np.asarray(lat, np.float64), np.asarray(lon, np.float64)); shp = lat.shape; la, lo = lat.reshape(-1), lon.reshape(-1); n = la.size
+    if k is None: return np.concatenate([cubic(m, lt, ll, la[a:a + CHUNK], lo[a:a + CHUNK]) for a in range(0, n, CHUNK)] or [np.zeros(0)]).reshape(shp)
+    parts = [cubic(m, lt, ll, la[a:a + CHUNK], lo[a:a + CHUNK], grad=True) for a in range(0, n, CHUNK)]; h, gE, gN = (np.concatenate([q[i] for q in parts]) for i in range(3))
+    return (h + erode(np.broadcast_to(E, shp).reshape(-1), np.broadcast_to(N, shp).reshape(-1), h, gE, gN, np.broadcast_to(F, shp).reshape(-1), k)).reshape(shp)
 
 def configure(p):
-    """Set the module state for a preset: observer, eye elevation (DEM ground + eye height, or ground_override), rest azimuth (az_center: where the view looks at rest; the ring itself is absolute compass, column 0 = north)."""
+    """Set the module state for a preset: observer, near heights, eye, rest azimuth (az_center: where the view looks at rest; the ring itself is absolute compass, column 0 = north).
+    P['near'] = (d, heights): the final surface along near_schedule() on all W columns, low-passed with prefilter_m (near_heights), computed once here: card 0 draws exactly this array (near_march) and the eye stands on it.
+    The eye ground is g = max(the survey ground at the observer, the highest of those heights within NEAR_START_M), so the ground within 1 m of the eye is never above the eye by construction (rulings eye-floor-survey, ridge-near-ground-outline; where erosion carved the observer's own point the eye stands on the rim of the gully); eye_m = g + eye_h_m, derived on every bake, never stored.
+    Prints, as report only, the survey ground, the eroded ground at the observer, the first-ring maximum, the eye ground and its lift over the survey."""
     global P
-    P = p; m, lt, ll = mosaic(p)
-    ground = p['ground_override_m'] if 'ground_override_m' in p else float(bil(m, lt, ll, np.array(p['lat']), np.array(p['lon'])))
-    P['ground_m'] = ground; P['eye_m'] = ground + p['eye_h_m']
+    P = p; m, lt, ll = mosaic(p); la, lo = np.array(p['lat']), np.array(p['lon']); survey = float(cubic(m, lt, ll, la, lo)); centre = float(surface(la, lo, np.zeros(()), np.zeros(()), NEAR_START_M))
+    d, heights = near_heights(p.get('prefilter_m', 0) or 0); ring = float(heights[d <= NEAR_START_M].max()); g = max(survey, ring)
+    print(f"{p['id']}: ground at the observer survey {survey:.1f} m, eroded {centre:.1f} m ({centre - survey:+.1f}), first-ring maximum {ring:.1f} m, eye ground {g:.1f} m (lift over the survey {g - survey:+.1f} m)", file=sys.stderr, flush=True)
+    P['near'] = (d, heights); P['ground_m'] = g; P['eye_m'] = g + p['eye_h_m']
     if 'look_at' in p:
         la, lo = p['look_at']; P['az_center'] = (math.degrees(math.atan2((lo - p['lon']) * math.cos(math.radians(p['lat'])), la - p['lat'])) + 360) % 360
     else: P['az_center'] = p['az_deg']
@@ -97,32 +171,13 @@ def ring_cols(a, c0, n):
     """n columns of the ring array a (last axis W) from column c0 (negative or past W wraps): the one periodic take, the wrap at 0 / 360 degrees is handled here."""
     return np.take(a, (c0 + np.arange(n)) % W, axis=-1)
 
-# ====================================================================== authored sub-DEM foreground detail (Aetheria / CultMath ridged multifractal)
-def _frac(v): return v - np.floor(v)
-def _hash2(x, y): return _frac(np.sin(x * 127.1 + y * 311.7) * 43758.5453)          # cultmath_hash(vec2), as Ratatoskr noise.ts
-def _vnoise2(x, y):                                                                  # cultmath_value_noise: 4 hashed corners, smoothstep blend
-    cx, cy = np.floor(x), np.floor(y); u = x - cx; v = y - cy; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v)
-    a, b, c, d = _hash2(cx, cy), _hash2(cx + 1, cy), _hash2(cx, cy + 1), _hash2(cx + 1, cy + 1)
-    return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v
-LACUN, WEIGHT_GAIN, AMP_GAIN, CRAG = 2.07, 2.0, 0.5, 0.5                            # ridgeWorld.ts constants
-DETAIL = dict(cell_m=60.0, octaves=4, amp_m=24.0, fade_from_m=500.0, fade_to_m=4000.0, seed=17)
-def detail_height(E, N, dist):
-    """Ridged multifractal (ridgeWorld.ts `profile`, folded value noise weighted by the previous octave) in WORLD metres (east, north of the observer),
-    so it is automatically periodic around the ring.  First octave wavelength = 60 m = two GLO-30 cells (nothing coarser than the DEM can resolve is
-    touched), then x2.07.  Amplitude fades to zero between fade_from and fade_to metres of distance.  Seeded, deterministic, authored."""
-    cfg = DETAIL; e = 0.03 + (1 - CRAG) * 0.4; top = math.sqrt(1 + e * e); s = 0.0; nrm = 0.0; amp = 1.0; f = 1.0 / cfg['cell_m']; w = 1.0
-    for k in range(cfg['octaves']):
-        v = 2 * _vnoise2(E * f + cfg['seed'] * 7.31, N * f + cfg['seed'] * 3.17 + k * 13) - 1
-        sig = (1 - np.sqrt(v * v + e * e) / top) ** 2 * w; w = np.minimum(1.0, sig * WEIGHT_GAIN); s = s + sig * amp; nrm += amp; amp *= AMP_GAIN; f *= LACUN
-    t = np.clip((dist - cfg['fade_from_m']) / (cfg['fade_to_m'] - cfg['fade_from_m']), 0, 1); fade = 1 - t * t * (3 - 2 * t)
-    return cfg['amp_m'] * fade * (s / nrm - 0.3)
-
 # ====================================================================== stage 0: march
-NEAR_CLIP_M = 500.0                    # authored: the far march's first sample and the boundary of parallax authority: coverage, seams, the encoding range, distance_m and r_max read terrain at or beyond it.  The ground under it is the near march (near_march), drawn by card 0 only
-def schedule(detail):
+NEAR_CLIP_M = 500.0                    # authored: the far march's first sample and the boundary of parallax authority: coverage, seams, distance_m and r_max read terrain at or beyond it (the encoding range starts at NEAR_START_M).  The ground under it is the near march (near_march), drawn by card 0 only
+def schedule(floor=FAR_FLOOR_M):
+    """Sample distances (m) of the far march: from the near clip, steps of min(250, max(floor, 0.004 d)) to rmax_km.  Its np.gradient is the footprint F of the sample (the radial step, always coarser than the lateral d x COLW)."""
     d = [NEAR_CLIP_M]
     while d[-1] < P['rmax_km'] * 1000:
-        d.append(d[-1] + min(250.0, max(10.0 if detail else 40.0, 0.004 * d[-1])))
+        d.append(d[-1] + min(250.0, max(floor, 0.004 * d[-1])))
     return np.array(d)
 
 def elev(h, d, curvature=True):
@@ -130,39 +185,38 @@ def elev(h, d, curvature=True):
     drop = d * d / (2 * R_EARTH) * (1 - KREF) if curvature else 0.0
     return np.degrees(np.arctan2(h - P['eye_m'] - drop, d))
 
-def march(detail=False, curvature=True):
-    m, lt, ll = mosaic(P); az = np.radians((np.arange(W) + 0.5) / W * 360.0); d = schedule(detail); cosl = math.cos(math.radians(P['lat']))
-    A = np.zeros((len(d), W), np.float32); Hh = np.zeros_like(A); sa, ca = np.sin(az), np.cos(az)
-    for k, dk in enumerate(d):
-        lat = P['lat'] + dk * ca / 111320.0; lon = P['lon'] + dk * sa / (111320.0 * cosl)
-        h = bil(m, lt, ll, lat, lon)
-        if detail and dk < DETAIL['fade_to_m']: h = h + detail_height(dk * sa, dk * ca, dk)
-        A[k] = elev(h, dk, curvature); Hh[k] = h
-    return d, A, Hh
+def march(curvature=True):
+    """(d, A, Hh): the sample distances, the elevation angles (K, W) float32 and the heights (K, W) float32 of the whole ring, every height from surface() with the footprint F = np.gradient(d) of this schedule."""
+    mosaic(P); az = np.radians((np.arange(W) + 0.5) / W * 360.0); d = schedule(); cosl = math.cos(math.radians(P['lat'])); sa, ca = np.sin(az), np.cos(az)
+    N = d[:, None] * ca[None, :]; E = d[:, None] * sa[None, :]; h = surface(P['lat'] + N / 111320.0, P['lon'] + E / (111320.0 * cosl), E, N, np.gradient(d)[:, None])
+    return d, elev(h, d[:, None], curvature).astype(np.float32), h.astype(np.float32)
 
-def rays_key(detail):
-    """Inputs of the ray march: observer, eye elevation, range, the DEM mosaic, the sample schedule (hashed as the array it produces), the Earth / refraction constants, the ring width, and (detail) the foreground detail noise."""
-    return cache_key('rays.v1', P['lat'], P['lon'], P['rmax_km'], round(float(P['eye_m']), 3), mosaic_key(P), schedule(detail), R_EARTH, KREF, W, bool(detail),
-                     (sorted(DETAIL.items()), LACUN, WEIGHT_GAIN, AMP_GAIN, CRAG) if detail else None)
-def stage0(detail=False, force=False):
-    c = B / f"rays-{P['id']}{'-detail' if detail else ''}-{rays_key(detail)}.npz"
+def rays_key():
+    """Inputs of the ray march: observer, eye elevation, range, the DEM mosaic, the sample schedule (hashed as the array it produces), the Earth / refraction constants, the ring width, and the canonical erosion knobs with the version, source and CultMath pin of the helper (None without erosion)."""
+    k = canon_erosion(P.get('erosion'))
+    return cache_key('rays.v3', KERNEL, P['lat'], P['lon'], P['rmax_km'], round(float(P['eye_m']), 3), _survey_key(P), schedule(), R_EARTH, KREF, W, k, EROSION_VERSION, helper_version() if k else None)
+def stage0(force=False):
+    c = B / f"rays-{P['id']}-{rays_key()}.npz"
     if c.exists() and not force:
         z = np.load(c); return z['d'], z['ang'], z['h'], None
-    t0 = time.time(); mosaic(P); t1 = time.time(); d, A, Hh = march(detail); t2 = time.time(); np.savez(c, d=d, ang=A, h=Hh)
-    return d, A, Hh, dict(mosaic=t1 - t0, march=t2 - t1, samples=len(d))
+    t0 = time.time(); mosaic(P); t1 = time.time(); e0 = STATS.get('erosion_s', 0.0); d, A, Hh = march(); t2 = time.time(); np.savez(c, d=d, ang=A, h=Hh)
+    return d, A, Hh, dict(mosaic=t1 - t0, march=t2 - t1, erosion=STATS.get('erosion_s', 0.0) - e0, samples=len(d))
 
 # ====================================================================== the near march: the ground under the near clip
 NEAR_START_M = 1.0                     # authored: the ray of the frame bottom meets flat ground from a 1.6 m eye farther out than this; a 5 m start leaves a wall at grandcanyon h100, where the ground at 5 m stands 8 degrees up
 def near_schedule():
-    """Sample distances (m) of the near march: NEAR_START_M, then steps of max(1 m, 0.02 d) capped at 10 m, every sample below NEAR_CLIP_M (about 170)."""
+    """Sample distances (m) of the near march: NEAR_START_M, then steps of max(0.1 m, 0.002 d), every sample below NEAR_CLIP_M (about 1640).  The step is the radial sampling of the ground at the scale it is drawn: cards() interpolates a hit between two radial samples, so a coarser step stair-steps an oblique silhouette against 0.03 m columns (ruling near-step-finer)."""
     d = [NEAR_START_M]
-    while d[-1] + min(10.0, max(1.0, 0.02 * d[-1])) < NEAR_CLIP_M: d.append(d[-1] + min(10.0, max(1.0, 0.02 * d[-1])))
+    while d[-1] + max(0.1, 0.002 * d[-1]) < NEAR_CLIP_M: d.append(d[-1] + max(0.1, 0.002 * d[-1]))
     return np.array(d)
-def near_march(sigma_m=0.0):
-    """(d, a, h) of the ground under the near clip: the place's own DEM, bilinear, sampled along near_schedule() on all W columns in float64 (no cache: one pass is about 170 x 6400 samples), low-passed with the place's own prefilter (sigma_m = prefilter_m) like the far march."""
-    m, lt, ll = mosaic(P); az = np.radians((np.arange(W) + 0.5) / W * 360.0); d = near_schedule(); cosl = math.cos(math.radians(P['lat'])); sa, ca = np.sin(az), np.cos(az)
-    h = np.stack([np.asarray(bil(m, lt, ll, P['lat'] + dk * ca / 111320.0, P['lon'] + dk * sa / (111320.0 * cosl)), np.float64) for dk in d]); a, h = prefilter(d, h, sigma_m)
-    return d, a, h
+def near_heights(sigma_m):
+    """(d, h) of the ground under the near clip: the place's final terrain surface (ridge.surface, footprint F = np.gradient(near_schedule())), sampled along near_schedule() on all W columns in float64 (no cache: one pass is about 1640 x 6400 samples), low-passed with sigma_m (the place's prefilter_m) like the far march.  Only configure calls it: the eye and card 0 read its result from P['near']."""
+    az = np.radians((np.arange(W) + 0.5) / W * 360.0); d = near_schedule(); cosl = math.cos(math.radians(P['lat'])); sa, ca = np.sin(az), np.cos(az)
+    N = d[:, None] * ca[None, :]; E = d[:, None] * sa[None, :]; h = np.asarray(surface(P['lat'] + N / 111320.0, P['lon'] + E / (111320.0 * cosl), E, N, np.gradient(d)[:, None]), np.float64)
+    return d, prefilter(d, h, sigma_m)
+def near_march():
+    """(d, a, h) of the ground under the near clip, a view of P['near'] (configure): the angles from the eye, the heights the very array the eye stands on.  It samples nothing."""
+    d, h = P['near']; return d, elev(h, d[:, None]), h
 def join_near(d, a, h, near):
     """The one join of the near march to the far march (d, a, h: (K, W), set_view done): returns (D, A, Hc, nrm) for cards, near samples first.  The near angles are capped per column at the angle of the far march's first sample, a[0]: the near ground draws inside the silhouette of the terrain at the clip
     and no near hill rises above it (ruling ridge-near-ground-outline).  The normals of the two marches are computed apart and concatenated, so the far normals are those of the far march alone.  Needs the whole ring (the cap and the lateral normal read ring columns): cut the tiles from the result."""
@@ -174,7 +228,7 @@ def join_near(d, a, h, near):
 # ====================================================================== prefilter: the march is a heightfield of roofs and hills; the cards want the hills
 def prefilter(d, h, sigma_m):
     """Gaussian low-pass of the ray heights h (K, W): along each ray with sigma sigma_m metres (weighted by sample spacing, the schedule is not uniform), then across rays at equal distance with
-    sigma = sigma_m / (d * COLW) columns (periodic, exact in the Fourier domain).  Angles are recomputed from the filtered heights with elev.  Returns (angles, heights); sigma_m 0 leaves the heights as they are."""
+    sigma = sigma_m / (d * COLW) columns (periodic, exact in the Fourier domain).  Returns the filtered heights; angles are elev's alone, applied by the caller; sigma_m 0 leaves the heights as they are."""
     d = np.asarray(d, np.float64); h = np.asarray(h, np.float64)
     if sigma_m > 0:
         f = np.fft.rfftfreq(h.shape[1]); sc = sigma_m / (d * COLW)
@@ -184,7 +238,7 @@ def prefilter(d, h, sigma_m):
             r = int(min(3 * sigma_m / dd[k] + 1, 60)); lo, hi = max(0, k - r), min(len(d), k + r + 1)
             w = np.exp(-0.5 * ((d[lo:hi] - d[k]) / sigma_m) ** 2) * dd[lo:hi]; out[k] = (w[:, None] * h[lo:hi]).sum(0) / w.sum()
         h = out
-    return elev(h, d[:, None]), h
+    return h
 
 def normals(d, h):
     """Surface normal at every ray sample (n_r, n_t, n_up), each (K, W): n_r along the ray, n_t across it (towards increasing azimuth), n_up vertical.  The slopes are the ray's own dh/dd and the difference of the
@@ -258,26 +312,28 @@ def load_material(name, path=Path(__file__).resolve().parent / 'places.json'):
     """The named material of places.json `materials` (its one owner), checked for shape; an unknown name is a Refusal, never a fallback.  A material: base rgb, ramps [{from_m, to_m, colour}] lerped over height in order, steep {colour} | None (the steep-face override), snow {from_m, to_m, colour} | None (gated by flatness)."""
     tab = json.load(open(path)).get('materials') or {}
     if name not in tab: raise Refusal(f"material {name!r} is not in places.json materials ({', '.join(sorted(tab)) or 'none'})")
-    m = tab[name]; rgb = lambda c: isinstance(c, list) and len(c) == 3 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in c)
+    return check_material(tab[name], name)
+def check_material(m, name='material'):
+    """m itself if it has the shape of a places.json material, else a Refusal."""
+    rgb = lambda c: isinstance(c, list) and len(c) == 3 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in c)
     ok = isinstance(m, dict) and set(m) == {'base', 'ramps', 'steep', 'snow'} and rgb(m['base']) and isinstance(m['ramps'], list) and all(isinstance(r, dict) and set(r) == {'from_m', 'to_m', 'colour'} and r['from_m'] < r['to_m'] and rgb(r['colour']) for r in m['ramps'])
     ok = ok and (m['steep'] is None or (isinstance(m['steep'], dict) and set(m['steep']) == {'colour'} and rgb(m['steep']['colour']))) and (m['snow'] is None or (isinstance(m['snow'], dict) and set(m['snow']) == {'from_m', 'to_m', 'colour'} and m['snow']['from_m'] < m['snow']['to_m'] and rgb(m['snow']['colour'])))
     if not ok: raise Refusal(f"material {name!r} is malformed (base rgb, ramps [{{from_m < to_m, colour}}], steep {{colour}} | null, snow {{from_m < to_m, colour}} | null; rgb in 0..1)")
     return m
 def albedo(h, n_up, material):
-    """Evaluate a material (load_material) at height h and up-component n_up: the base colour, each ramp lerped by height in order, the steep colour where the face is steep, the snow colour above its band where the face is flat.  Straight colour, no light in it."""
+    """The contact sheet's evaluator, never a shipped pixel: a material (load_material) at height h and up-component n_up: the base colour, each ramp lerped by height in order, the steep colour where the face is steep, the snow colour above its band where the face is flat.  Straight colour, no light in it."""
     t = lambda a, b: np.clip((h - a) / (b - a), 0, 1)[..., None]; c = np.asarray(material['base'])
     for r in material['ramps']: c = c + (np.asarray(r['colour']) - c) * t(r['from_m'], r['to_m'])
     if material['steep']: c = c + (np.asarray(material['steep']['colour']) - c) * np.clip((0.93 - n_up) / 0.25, 0, 1)[..., None]
     sn = material['snow']
     return c + (np.asarray(sn['colour']) - c) * (t(sn['from_m'], sn['to_m']) * np.clip((n_up - 0.55) / 0.3, 0, 1)[..., None]) if sn else c
 
-def cards(d, a, h, seams, nrm=None, *, material):
+def cards(d, a, h, seams, nrm=None):
     """K+1 cards, nearest first, from the angles a and heights h (samples, n) of n columns and the (K, n) seams (m).  Card i holds per pixel the FIRST VISIBLE hit at or beyond seam i-1 (less XF): layered depth, so a farther
     card keeps the terrain a nearer ridge hides.  Its alpha is that pixel's coverage (a crest row holds the share of its angular span under the card's running maximum) times 1 - smoothstep over seam i +- XF in
     log-distance of the hit; card 0 owns the rows below the first sample, the last card has no far edge.  Alphas are then made nested so the alpha-over composite of all cards is exactly the opaque coverage (a row two
     cards both hold partly is not counted twice).  Distance and normal are interpolated between sample k-1 and k by angle.  Each card is cropped to the rows where its 8-bit alpha is not zero.
-    material is the place's (load_material), the one colour rule of wall, near and far rows.  nrm is normals(d, h) of the same columns (default: computed from h as given, so pass it for columns cut from the ring: the lateral slope reads the neighbouring columns).  Rows of any card below the angle of its first sample (hit and idx == 0) are its wall: they keep that sample's distance, their albedo is the ground material at their height with the face up (n_up = 1),
-    and `wall` flags them (card 0's first sample is the near march's NEAR_START_M, so no row of it is wall under a real frame).  Card 0 draws the near march (join_near; the samples nearer than NEAR_CLIP_M) under the silhouette of the terrain at the clip as ordinary terrain: its own normal, the albedo of its own height and n_up; `near` (h, n) bool flags the pixels whose hit lies on the near side of the clip sample (the rows that were card 0's wall), whose distance is then never above the clip.  Each card: dict(top, alpha (h,n), albedo (h,n,3), n_r, n_t, logd (ln metres) (h,n), wall (h,n) bool, near (h,n) bool)."""
+    The height h of the terrain surface at each pixel is output, never a colour (ruling ridge-place-colour-authored: the material is the client's).  nrm is normals(d, h) of the same columns (default: computed from h as given, so pass it for columns cut from the ring: the lateral slope reads the neighbouring columns).  Rows of any card below the angle of its first sample (hit and idx == 0) are its wall: they keep that sample's distance and height, and `wall` flags them (their normal is read face up) (card 0's first sample is the near march's NEAR_START_M, so no row of it is wall under a real frame).  Card 0 draws the near march (join_near; the samples nearer than NEAR_CLIP_M) under the silhouette of the terrain at the clip as ordinary terrain: its own normal and height; `near` (h, n) bool flags the pixels whose hit lies on the near side of the clip sample (the rows that were card 0's wall), whose distance is then never above the clip.  Each card: dict(top, alpha (h,n), h (h,n) metres, n_r, n_t, logd (ln metres) (h,n), wall (h,n) bool, near (h,n) bool)."""
     d = np.asarray(d, np.float64); a = np.asarray(a, np.float64); h = np.asarray(h, np.float64); seams = np.asarray(seams, np.float64); nk, n = a.shape; nc = len(seams) + 1
     if d[0] >= NEAR_CLIP_M: raise Refusal(f"card 0 draws the ground under the near clip from the near march, but the first sample is at {d[0]:g} m (the clip is {NEAR_CLIP_M:g} m): pass join_near")
     n_r, n_t, n_u = nrm if nrm is not None else normals(d, h); ld = np.broadcast_to(np.log(d)[:, None], (nk, n)); p = 1.0 / PXDEG_V; lo = rowang - 0.5 * p; kn = int(np.searchsorted(d, NEAR_CLIP_M))           # kn: the samples nearer than the clip
@@ -299,7 +355,7 @@ def cards(d, a, h, seams, nrm=None, *, material):
     for i in range(nc):
         part = np.where(F[i] < 1, np.clip((np.maximum(A, F[i]) - A) / np.maximum(1 - A, 1e-6), 0, 1), F[i]); al = np.where(np.rint(X[i] * part * 255) > 0, X[i] * part, 0.0); A = 1 - (1 - A) * (1 - al)
         rows = np.flatnonzero(al.max(1) > 0)
-        if not len(rows): out.append(dict(top=0, alpha=np.zeros((0, n), np.float32), albedo=np.zeros((0, n, 3), np.float32), n_r=np.zeros((0, n), np.float32), n_t=np.zeros((0, n), np.float32), logd=np.zeros((0, n), np.float32), wall=np.zeros((0, n), bool), near=np.zeros((0, n), bool))); continue
+        if not len(rows): out.append(dict(top=0, alpha=np.zeros((0, n), np.float32), h=np.zeros((0, n), np.float32), n_r=np.zeros((0, n), np.float32), n_t=np.zeros((0, n), np.float32), logd=np.zeros((0, n), np.float32), wall=np.zeros((0, n), bool), near=np.zeros((0, n), bool))); continue
         sl = slice(int(rows[0]), int(rows[-1]) + 1); g = G[i, :, sl]; nz = np.sqrt(g[2] ** 2 + g[3] ** 2 + g[4] ** 2) + 1e-12
-        out.append(dict(top=int(rows[0]), alpha=al[sl].astype(np.float32), albedo=albedo(g[1], np.where(Wl[i, sl], 1.0, g[4] / nz), material).astype(np.float32), n_r=(g[2] / nz).astype(np.float32), n_t=(g[3] / nz).astype(np.float32), logd=g[0].astype(np.float32), wall=Wl[i, sl].copy(), near=Nr[i, sl].copy()))
+        out.append(dict(top=int(rows[0]), alpha=al[sl].astype(np.float32), h=g[1].astype(np.float32), n_r=(g[2] / nz).astype(np.float32), n_t=(g[3] / nz).astype(np.float32), logd=g[0].astype(np.float32), wall=Wl[i, sl].copy(), near=Nr[i, sl].copy()))
     return out
