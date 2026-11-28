@@ -28,6 +28,9 @@ async function main() {
   const dir = `/public/ridge/${index.places[q.get('place') ?? index.default]}/`;
   const manifest = parseManifest(await (await fetch(`${dir}manifest.json`)).json(), dir);
   const { view } = manifest;
+  // `?ramp=6,0.7,0.55,0.35` replaces the colour of ramp 6 of the place material (a look candidate: the material is the manifest's, so this is all a material change is).
+  const ramp = q.get('ramp')?.split(',').map(Number);
+  if (ramp) manifest.material.ramps[ramp[0]].colour = [ramp[1], ramp[2], ramp[3]];
   const [az, el] = (q.get('sun') ?? '232:22').split(':').map(Number);
   const time = new Date();
   const sun = q.get('sky') === 'night' ? { azimuth: 0, elevation: -30, time } : { azimuth: az, elevation: el, time };
