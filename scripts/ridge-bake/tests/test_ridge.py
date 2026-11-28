@@ -657,9 +657,9 @@ def test_cards_refuses_a_march_without_the_near_ground():
     except export.Refusal as e: assert 'join_near' in str(e), str(e)
     else: assert False, 'cards drew a march that starts at the near clip'
 def test_near_march_starts_at_your_feet():
-    """The near march starts at NEAR_START_M = 1 m, strictly increasing in steps of max(1 m, 0.02 d) up to 10 m, its last sample under the clip; over flat ground with a 1.6 m eye and a frame bottom below -8 degrees (the ray of the frame bottom meets the ground 11 m out) card 0 has no wall row and draws the ground to the bottom row."""
-    dn = ridge.near_schedule(); st = np.diff(dn); assert dn[0] == ridge.NEAR_START_M == 1.0 and (st > 0).all() and dn[-1] < ridge.NEAR_CLIP_M and dn[-1] + 10.0 >= ridge.NEAR_CLIP_M and 150 < len(dn) < 190, (dn[0], len(dn))
-    assert np.allclose(st, np.clip(0.02 * dn[:-1], 1.0, 10.0)), 'the steps are not max(1 m, 0.02 d) capped at 10 m'
+    """The near march starts at NEAR_START_M = 1 m, strictly increasing in steps of max(0.1 m, 0.002 d), its last sample under the clip; over flat ground with a 1.6 m eye and a frame bottom below -8 degrees (the ray of the frame bottom meets the ground 11 m out) card 0 has no wall row and draws the ground to the bottom row."""
+    dn = ridge.near_schedule(); st = np.diff(dn); assert dn[0] == ridge.NEAR_START_M == 1.0 and (st > 0).all() and dn[-1] < ridge.NEAR_CLIP_M and dn[-1] + max(0.1, 0.002 * dn[-1]) >= ridge.NEAR_CLIP_M and 1500 < len(dn) < 1800, (dn[0], len(dn))
+    assert np.allclose(st, np.maximum(0.1, 0.002 * dn[:-1])), 'the steps are not max(0.1 m, 0.002 d)'
     saved = ridge.P.get('eye_m'); ridge.P.update(eye_m=1.6)
     try:
         hf = lambda dk, az: np.zeros_like(az); A, Hh = rays(hf, eye=1.6); a, h = _pf(D, Hh, 0.0); sk = np.full(W, -5.0); sk[::2] = 2.0; ridge.set_view(sk); assert ridge.BOTTOM_DEG < -8.0, ridge.BOTTOM_DEG
@@ -884,7 +884,7 @@ def test_far_floor_schedule():
     finally: ridge.P = saved
 
 def test_footprint_is_the_schedule_step():
-    """The F passed per sample equals np.gradient of the march's own schedule, for both marches; the near march's last F and the far march's first F differ by under 1 m."""
+    """The F passed per sample equals np.gradient of the march's own schedule, for both marches; the near march's last F is about 0.002 x 500 m (the finer near step, ruling near-step-finer) and the far march's first F is 10 m: the footprint steps up once, at the clip."""
     p, keys, _ = _plane_place('foot', erosion=dict(EKN), rmax_km=60); saved = ridge.P; calls = []     # 60 km: the far step grows past the 10 m floor, so a constant F is not the schedule step
     def fake(E, N, h, gE, gN, F, k): calls.append((np.asarray(E).copy(), np.asarray(F).copy())); return np.zeros(np.shape(h))
     try:
@@ -892,7 +892,7 @@ def test_footprint_is_the_schedule_step():
         def run(): ridge.march(); _near(0.0)
         _with_helper(fake, run); (Ef, Ff), (En, Fn) = calls; far = np.gradient(ridge.schedule()); near = np.gradient(ridge.near_schedule())
         assert np.array_equal(Ff.reshape(len(far), W), np.broadcast_to(far[:, None], (len(far), W))) and np.array_equal(Fn.reshape(len(near), W), np.broadcast_to(near[:, None], (len(near), W)))
-        assert abs(near[-1] - far[0]) < 1.0 and near[-1] <= 10.0 and far[0] == 10.0 and far.max() > 100.0, (near[-1], far[0], far.max())
+        assert abs(near[-1] - 0.002 * ridge.NEAR_CLIP_M) < 0.02 and far[0] == 10.0 and far.max() > 100.0, (near[-1], far[0], far.max())
     finally: ridge.P = saved; _drop(keys)
 
 def _ring_max(q): d, h = q['near']; return float(h[d <= ridge.NEAR_START_M].max())

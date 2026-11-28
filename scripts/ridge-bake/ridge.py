@@ -205,12 +205,12 @@ def stage0(force=False):
 # ====================================================================== the near march: the ground under the near clip
 NEAR_START_M = 1.0                     # authored: the ray of the frame bottom meets flat ground from a 1.6 m eye farther out than this; a 5 m start leaves a wall at grandcanyon h100, where the ground at 5 m stands 8 degrees up
 def near_schedule():
-    """Sample distances (m) of the near march: NEAR_START_M, then steps of max(1 m, 0.02 d) capped at 10 m, every sample below NEAR_CLIP_M (about 170)."""
+    """Sample distances (m) of the near march: NEAR_START_M, then steps of max(0.1 m, 0.002 d), every sample below NEAR_CLIP_M (about 1640).  The step is the radial sampling of the ground at the scale it is drawn: cards() interpolates a hit between two radial samples, so a coarser step stair-steps an oblique silhouette against 0.03 m columns (ruling near-step-finer)."""
     d = [NEAR_START_M]
-    while d[-1] + min(10.0, max(1.0, 0.02 * d[-1])) < NEAR_CLIP_M: d.append(d[-1] + min(10.0, max(1.0, 0.02 * d[-1])))
+    while d[-1] + max(0.1, 0.002 * d[-1]) < NEAR_CLIP_M: d.append(d[-1] + max(0.1, 0.002 * d[-1]))
     return np.array(d)
 def near_heights(sigma_m):
-    """(d, h) of the ground under the near clip: the place's final terrain surface (ridge.surface, footprint F = np.gradient(near_schedule())), sampled along near_schedule() on all W columns in float64 (no cache: one pass is about 170 x 6400 samples), low-passed with sigma_m (the place's prefilter_m) like the far march.  Only configure calls it: the eye and card 0 read its result from P['near']."""
+    """(d, h) of the ground under the near clip: the place's final terrain surface (ridge.surface, footprint F = np.gradient(near_schedule())), sampled along near_schedule() on all W columns in float64 (no cache: one pass is about 1640 x 6400 samples), low-passed with sigma_m (the place's prefilter_m) like the far march.  Only configure calls it: the eye and card 0 read its result from P['near']."""
     az = np.radians((np.arange(W) + 0.5) / W * 360.0); d = near_schedule(); cosl = math.cos(math.radians(P['lat'])); sa, ca = np.sin(az), np.cos(az)
     N = d[:, None] * ca[None, :]; E = d[:, None] * sa[None, :]; h = np.asarray(surface(P['lat'] + N / 111320.0, P['lon'] + E / (111320.0 * cosl), E, N, np.gradient(d)[:, None]), np.float64)
     return d, prefilter(d, h, sigma_m)

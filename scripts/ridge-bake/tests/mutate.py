@@ -111,6 +111,7 @@ MUTANTS = {        # name -> (text in ridge.py or export.py, replacement)
  'erosion cut / surface: the footprint is not passed': ("np.broadcast_to(F, shp).reshape(-1), k)", "np.ones(n), k)"),
  'erosion cut / march: the footprint is not the schedule step': ("E, N, np.gradient(d)[:, None])\n    return d, elev", "E, N, np.full_like(d, 10.0)[:, None])\n    return d, elev"),
  'erosion cut / near march: the footprint is not the schedule step': ("E, N, np.gradient(d)[:, None]), np.float64)", "E, N, np.full_like(d, 1.0)[:, None]), np.float64)"),
+ 'near march: the radial step is the coarse max(1 m, 0.02 d)': ("max(0.1, 0.002 * d[-1])", "max(1.0, 0.02 * d[-1])"),
  'erosion cut / cubic: the north slope has the wrong sign': ("return out, gx / cx, -gy / cy", "return out, gx / cx, gy / cy"),
  'erosion cut / cubic: the east slope is per post, not per metre': ("return out, gx / cx, -gy / cy", "return out, gx, -gy / cy"),
  'erosion cut / rays cache key ignores the erosion knobs': ("W, k, EROSION_VERSION, helper_version() if k else None)", "W, EROSION_VERSION, helper_version() if k else None)"),
