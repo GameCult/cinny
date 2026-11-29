@@ -887,7 +887,9 @@ describe('the ground texture per output pixel', () => {
       .forEach((f) => expect(readFileSync(join(bake, f), 'utf8')).not.toContain('groundDetail'));
   });
 
-  it('carries no relief by default', () => {
+  it('carries no relief in the physical look, and the shipped look 0.05 relief with 0.35 noise (ruling ground-relief-0-05)', () => {
     expect(PHYSICAL_LOOK.groundRelief).toBe(0);
+    expect(DEFAULT_LOOK.groundRelief).toBe(0.05);
+    expect(DEFAULT_LOOK.groundNoise).toBe(0.35);
   });
 });

@@ -111,7 +111,7 @@ export const PHYSICAL_LOOK: RidgeLook = {
 export const DEFAULT_LOOK: RidgeLook = {
   ...PHYSICAL_LOOK,
   groundNoise: 0.35,
-  groundRelief: 0, // by eye, from the crops of cut-ridge-near-micro-relief
+  groundRelief: 0.05, // by eye, golden Fuji left hill of cut-ridge-near-micro-relief (ruling ground-relief-0-05)
   cloudShadows: 0.5,
   nearWarm: 0.6,
   hazeScale: 2,

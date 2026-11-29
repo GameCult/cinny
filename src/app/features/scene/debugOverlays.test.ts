@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { debugOverlaysAllowed, lookRequested, overlayRequested } from './debugOverlays';
+import { debugOverlaysAllowed, lookRequested, overlayRequested, sunRequested } from './debugOverlays';
 
 let search = '';
 beforeEach(() => {
@@ -72,5 +72,37 @@ describe('lookRequested', () => {
     expect(lookRequested(true)).toEqual({});
     search = '?relief=Infinity&noise=NaN';
     expect(lookRequested(true)).toEqual({});
+  });
+});
+
+describe('sunRequested', () => {
+  const now = new Date('2026-11-29T10:00:00Z');
+
+  it('is undefined when the overlays are not allowed', () => {
+    search = '?sun=golden';
+    expect(sunRequested(false, now)).toBeUndefined();
+  });
+
+  it('reads a named moment, in any case', () => {
+    search = '?sun=golden';
+    expect(sunRequested(true, now)).toEqual({ kind: 'named', id: 'golden' });
+    search = '?sun=Noon';
+    expect(sunRequested(true, now)).toEqual({ kind: 'named', id: 'noon' });
+    search = '?sun=night';
+    expect(sunRequested(true, now)).toEqual({ kind: 'named', id: 'night' });
+  });
+
+  it('reads an hour of the place-local day as a free moment of today', () => {
+    search = '?sun=17.5';
+    expect(sunRequested(true, now)).toEqual({ kind: 'free', date: '2026-11-29', minutes: 1050 });
+    search = '?sun=0';
+    expect(sunRequested(true, now)).toEqual({ kind: 'free', date: '2026-11-29', minutes: 0 });
+  });
+
+  it('ignores anything else', () => {
+    ['', '?sun=', '?sun=sunset', '?sun=24', '?sun=-3', '?sun=1e2', '?sun=NaN', '?sun=190:55', '?relief=1'].forEach((q) => {
+      search = q;
+      expect(sunRequested(true, now)).toBeUndefined();
+    });
   });
 });

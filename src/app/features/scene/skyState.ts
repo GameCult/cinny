@@ -96,7 +96,13 @@ const TICK_MS = 60_000;
 /** The choice (what the control shows). */
 export const getSkyChoice = (): SkyChoice => {
   current ??= load();
-  return current;
+  return forced ?? current;
+};
+
+/** The choice the page URL forces (`?sun=`, debugOverlays.ts `sunRequested`), set once when the scene starts; it stands in front of the stored choice and is never stored. */
+let forced: SkyChoice | undefined;
+export const forceSkyChoice = (c: SkyChoice | undefined): void => {
+  forced = c;
 };
 
 /** The place the sky is over: the place of the scene that is up, set by skyPlace.ts when a scene is made; undefined until one is. */

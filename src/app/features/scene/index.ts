@@ -1,7 +1,7 @@
 import type { Scene, SceneOptions } from './Scene';
 import { BackgroundSceneConfig, Capabilities, SceneTier, resolveTier } from './tier';
-import { debugOverlaysAllowed, litScaleRequested, lookRequested } from './debugOverlays';
-import { getConstellationLines, getSkyChoice, skyBandAt, subscribe } from './skyState';
+import { debugOverlaysAllowed, litScaleRequested, lookRequested, sunRequested } from './debugOverlays';
+import { forceSkyChoice, getConstellationLines, getSkyChoice, skyBandAt, subscribe } from './skyState';
 import type { FixedSkyState, SkyChoice } from './ridge/skyMoment';
 import { drawnView, ensureSkyPlace, resetSkyPlanes } from './skyPlace';
 import { subscribePlaceChoice } from './placeState';
@@ -226,6 +226,7 @@ export async function startBackgroundScene(
   };
   const prepared = (choice: SkyChoice, first: boolean, stop: AbortSignal) => prepare(config, { ...options, tier, debug }, choice, first, stop);
   resetSkyPlanes();
+  forceSkyChoice(sunRequested(debug));
   const choice = getSkyChoice();
   const key0 = config?.style === 'raymarch' ? null : await skyKey(config, choice);
   const firstReady = await prepared(choice, true, new AbortController().signal);
