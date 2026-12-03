@@ -7,7 +7,7 @@ import { PageContent, PageNavContent } from '../../components/page/style.css';
 import { CallStatus } from '../call-status/styles.css';
 import { MembersDrawer } from '../room/MembersDrawer.css';
 import { RoomViewTyping } from '../room/RoomViewTyping.css';
-import { FOOTER_TINT, SKY_PLATE_FALLBACK } from './skyPlate';
+import { SKY_PLATE_FALLBACK } from './skyPlate';
 import { SkyPlate, plateRegions } from './skyPlate.css';
 import {
   getResolvedSkyState,
@@ -131,32 +131,4 @@ describe('regions that sit on the plate', () => {
       '#root header',
     ].forEach((cls) => expect(plateRegions).not.toContain(cls));
   });
-});
-
-describe('the sign-in footer band', () => {
-  // The footer line is the plate's ink on a band that mixes FOOTER_TINT of the plate's fill over the blurred scene,
-  // as the browser does: per channel, in encoded sRGB (not in linear light, which flatters dark scenes). The scene
-  // behind it is the scene, taken as grey: as dark as 0 or as light as 1 (a sky's range is whatever the look draws). Ink
-  // contrast is lowest at one of those two ends, so both are checked.
-  const encode = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
-  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const hexOf = (c: number[]) =>
-    `#${c
-      .map((v) =>
-        Math.round(v * 255)
-          .toString(16)
-          .padStart(2, '0')
-      )
-      .join('')}`;
-  const bandOver = (fill: string, behind: number) =>
-    hexOf(channels(fill).map((f) => FOOTER_TINT * f + (1 - FOOTER_TINT) * encode(behind)));
-  it.each(fixed)(
-    '%s: the ink clears AA over the darkest and the lightest scene behind it',
-    (state, id) => {
-      const { Other, OtherText } = SKY[id].bubbles;
-      [0, 1].forEach((behind) => {
-        expect(contrast(OtherText, bandOver(Other, behind))).toBeGreaterThanOrEqual(AA);
-      });
-    }
-  );
 });

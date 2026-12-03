@@ -125,8 +125,7 @@ import { useSpaceOptionally } from '../../hooks/useSpace';
 import { useRoomCreators } from '../../hooks/useRoomCreators';
 import { useRoomPermissions } from '../../hooks/useRoomPermissions';
 import { useAccessiblePowerTagColors, useGetMemberPowerTag } from '../../hooks/useMemberPowerTag';
-import { useSkyInk, useTheme } from '../../hooks/useTheme';
-import { skyLabelInk } from '../scene/skyLabelInk';
+import { useTheme } from '../../hooks/useTheme';
 import { useRoomCreatorsTag } from '../../hooks/useRoomCreatorsTag';
 import { usePowerLevelTags } from '../../hooks/usePowerLevelTags';
 
@@ -478,12 +477,10 @@ export function RoomTimeline({ room, eventId, roomInputRef, editor }: RoomTimeli
   const getMemberPowerTag = useGetMemberPowerTag(room, creators, powerLevels);
 
   const theme = useTheme();
-  const skyInk = useSkyInk();
   const accessiblePowerTagColors = useAccessiblePowerTagColors(
     theme.kind,
     creatorsTag,
-    powerLevelTags,
-    skyInk
+    powerLevelTags
   );
 
   const permissions = useRoomPermissions(creators, powerLevels);
@@ -1708,7 +1705,7 @@ export function RoomTimeline({ room, eventId, roomInputRef, editor }: RoomTimeli
       newDivider && eventJSX && eventSender !== mx.getUserId() ? (
         <MessageBase space={messageSpacing}>
           <TimelineDivider style={{ color: color.Success.Main }} variant="Inherit">
-            <Text as="span" size="L400" style={{ color: skyLabelInk(color.Surface.OnContainer) }}>
+            <Text as="span" size="L400" style={{ color: color.Surface.OnContainer }}>
               New Messages
             </Text>
           </TimelineDivider>
