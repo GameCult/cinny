@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ClientConfigProvider } from '../../hooks/useClientConfig';
 import type { ClientConfig } from '../../hooks/useClientConfig';
-import { ShareState } from './shareController';
+import { ShareState } from './shareUpload';
 import { ShareSetView, shareEnabled, useShareEnabled } from './ShareSet';
 
 const text = (html: string) =>

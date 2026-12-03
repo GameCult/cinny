@@ -1,7 +1,6 @@
 import React, { ComponentType, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, IconButton, Icons } from 'folds';
-import { PhoneHit } from '../../styles/PhoneHit.css';
 import { useSceneViewOffered, useSceneViewState } from '../../hooks/useSceneView';
 import { closeSceneView, loadSceneViewOrClose, restoreEntryFocus } from './sceneView';
 import * as css from './sceneShell.css';
@@ -23,7 +22,7 @@ export function SceneViewLoading() {
   }, []);
   return (
     <IconButton
-      className={`${PhoneHit} ${css.LoadingReturn}`}
+      className={css.LoadingReturn}
       variant="Background"
       aria-label="Return"
       title="Return"

@@ -15,7 +15,6 @@ import {
 } from '../../../hooks/useNotificationMode';
 import { NotificationModeSwitcher } from './NotificationModeSwitcher';
 import { AsyncStatus, useAsyncCallback } from '../../../hooks/useAsyncCallback';
-import { PhoneHit } from '../../../styles/PhoneHit.css';
 
 const NOTIFY_MODE_OPS: NotificationModeOptions = {
   highlight: true,
@@ -76,7 +75,6 @@ function KeywordInput() {
             keyword &&
             !addingKeyword && (
               <IconButton
-                className={PhoneHit}
                 type="reset"
                 onClick={handleReset}
                 size="300"
@@ -121,7 +119,6 @@ function KeywordCross({ pushRule }: PushRulesProps) {
   const removing = removeState.status === AsyncStatus.Loading;
   return (
     <IconButton
-      className={PhoneHit}
       onClick={remove}
       size="300"
       radii="Pill"

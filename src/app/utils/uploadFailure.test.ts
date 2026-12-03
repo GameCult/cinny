@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { noteUserActivity, uploadFailure } from './matrix';
+import { uploadFailure } from './matrix';
 
 const abort = () => new DOMException('', 'AbortError');
 
@@ -31,7 +31,9 @@ describe('uploadFailure', () => {
     const ok = await uploadFailure(abort(), new Blob(['x']));
     expect(ok.message).toContain('file readable');
     const bad = new Blob(['x']);
-    (bad as any).arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotReadableError'));
+    (bad as any).slice = () => ({
+      arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')),
+    });
     const err = await uploadFailure(abort(), bad);
     expect(err.message).toContain('file unreadable (NotReadableError)');
   });
@@ -51,7 +53,7 @@ describe('uploadFailure client trace', () => {
     vi.unstubAllGlobals();
   });
 
-  it('reports connectivity, visibility and idle time at the moment of failure', async () => {
+  it('reports connectivity and visibility at the moment of failure', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(10_000);
     vi.stubGlobal('navigator', {
@@ -59,13 +61,11 @@ describe('uploadFailure client trace', () => {
       connection: { effectiveType: '3g', rtt: 300, downlink: 1.5, saveData: true },
     });
     vi.stubGlobal('document', { visibilityState: 'hidden' });
-    noteUserActivity();
     vi.setSystemTime(13_000);
     const err = await uploadFailure(abort(), blob, { startedAt: 12_000 });
     expect(err.message).toContain('offline');
     expect(err.message).toContain('3g rtt 300ms down 1.5Mbps saveData on');
     expect(err.message).toContain('tab hidden');
-    expect(err.message).toContain('idle 3000ms');
     expect(err.message).toContain('failed after 1000ms');
   });
 

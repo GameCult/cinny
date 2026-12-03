@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Box, Icon, IconButton, Icons, Scroll, Text } from 'folds';
-import { PhoneHit } from '../../styles/PhoneHit.css';
 import { Page, PageContent, PageContentCenter, PageHeader } from '../../components/page';
 import { ScreenSize, useScreenSizeContext } from '../../hooks/useScreenSize';
 import { getHomePath } from '../../pages/pathUtils';
@@ -28,7 +27,6 @@ export function Desk() {
           <Box grow="Yes" basis="No">
             {phone && (
               <IconButton
-                className={PhoneHit}
                 aria-label="Back to rooms"
                 onClick={() => navigate(getHomePath())}
               >

@@ -179,6 +179,27 @@ export const looseNote = (files: AlbumFile[]): string => {
 /** Where the album view stands when it decides whether to show the loose-files note. */
 export type ViewState = { open: boolean; encrypted: boolean; loading: boolean; error: boolean };
 
+export type ZoneView = 'albums' | 'timeline';
+
+/** The view a file-zone room shows. A link to an event always wins; else the user's choice; else albums. */
+export const zoneView = (choice: ZoneView | undefined, eventId: string | undefined): ZoneView =>
+  eventId ? 'timeline' : choice ?? 'albums';
+
+export const FILE_ZONE_TYPE = 'org.gamecult.file_zone';
+
+export type FileZoneRoom = {
+  roomId: string;
+  /** Canonical and alternative aliases. */
+  aliases?: string[];
+  /** The `type` of the room's m.room.create content. */
+  createType?: string;
+};
+
+/** A room is the file zone when its create type says so or the client config lists it. */
+export const isFileZone = (room: FileZoneRoom, config: { fileZoneRooms?: string[] }): boolean =>
+  room.createType === FILE_ZONE_TYPE ||
+  !!config.fileZoneRooms?.some((r) => r === room.roomId || room.aliases?.includes(r));
+
 /** The note for the list view only: never inside an open album, an encrypted zone, or a load that is not finished. */
 export const looseNoteFor = (files: AlbumFile[], view: ViewState): string =>
   view.open || view.encrypted || view.loading || view.error ? '' : looseNote(files);

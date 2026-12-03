@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PhoneHit } from '../../../styles/PhoneHit.css';
+import { IconButton } from 'folds';
 import SceneView, { Rail, SUBMENUS } from './SceneView';
 import { TURNING_CHROME_OPACITY } from './SceneView.css';
 
@@ -104,13 +104,11 @@ describe('the rail', () => {
     ).toEqual(['Return', 'View', 'Time', 'Sky', 'Place']);
   });
 
-  it('every rail icon is an IconButton carrying PhoneHit, with a label and a roving tab stop on Return', () => {
+  it('every rail icon is an IconButton, with a label and a roving tab stop on Return', () => {
     const buttons = rail()
       .filter((e) => typeof e.props?.label === 'string')
       .map((e) =>
-        walk((e.type as (p: unknown) => unknown)(e.props)).find(
-          (x) => x.props?.className === PhoneHit
-        )
+        walk((e.type as (p: unknown) => unknown)(e.props)).find((x) => x.type === IconButton)
       );
     expect(buttons).toHaveLength(5);
     buttons.forEach((b) => expect(b?.props?.['aria-label']).toBeTruthy());
