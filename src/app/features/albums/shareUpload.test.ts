@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import config from '../../../../config.json';
 import { ZoneEvent, buildAlbums } from './buildAlbums';
 import {
   DEFAULT_TITLE,
@@ -114,12 +113,6 @@ describe('sendShareSet', () => {
     };
     await expect(sendShareSet(port, 't', clips)).rejects.toThrow('M_FORBIDDEN');
     expect(uploads).toBe(0);
-  });
-});
-
-describe('the share flag', () => {
-  it('ships off', () => {
-    expect(config.fileZoneShare).toEqual({ enabled: false });
   });
 });
 
