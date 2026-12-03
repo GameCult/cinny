@@ -1,5 +1,7 @@
-import { style } from '@vanilla-extract/css';
+import { globalStyle, style } from '@vanilla-extract/css';
 import { DefaultReset, config, toRem } from 'folds';
+import { ICON_BUTTON_CLASS } from '../../../../phoneGlyph.css';
+import { MOBILE_BREAKPOINT } from '../../../hooks/useScreenSize';
 
 export const MessageBase = style({
   position: 'relative',
@@ -23,6 +25,10 @@ export const MessageOptionsBar = style([
     padding: config.space.S100,
   },
 ]);
+
+globalStyle(`${MessageOptionsBar} .${ICON_BUTTON_CLASS}`, {
+  '@media': { [`screen and (max-width: ${MOBILE_BREAKPOINT}px)`]: { margin: 9 } },
+});
 
 export const BubbleAvatarBase = style({
   paddingTop: 0,

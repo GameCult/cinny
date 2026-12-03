@@ -39,7 +39,6 @@ import { getFallbackSession } from '../../state/sessions';
 import { createLogoutHandler } from '../../state/softLogout';
 import { pushSessionToSW } from '../../../sw-session';
 import { AutoDiscovery } from './AutoDiscovery';
-import { PhoneHit } from '../../styles/PhoneHit.css';
 
 function ClientRootLoading() {
   return (
@@ -65,7 +64,6 @@ function ClientRootOptions({ mx }: { mx?: MatrixClient }) {
 
   return (
     <IconButton
-      className={PhoneHit}
       style={{
         position: 'absolute',
         top: config.space.S100,

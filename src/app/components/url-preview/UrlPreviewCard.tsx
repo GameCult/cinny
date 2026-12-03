@@ -1,4 +1,3 @@
-import classNames from 'classnames';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { IPreviewUrlResponse } from 'matrix-js-sdk';
 import { Box, Icon, IconButton, Icons, Scroll, Spinner, Text, as, color, config } from 'folds';
@@ -11,7 +10,6 @@ import {
   useIntersectionObserver,
 } from '../../hooks/useIntersectionObserver';
 import * as css from './UrlPreviewCard.css';
-import { PhoneHitInPlace } from '../../styles/PhoneHit.css';
 import { tryDecodeURIComponent } from '../../utils/dom';
 import { mxcUrlToHttp } from '../../utils/matrix';
 import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
@@ -183,10 +181,7 @@ export const UrlPreviewHolder = as<'div'>(({ children, ...props }, ref) => {
             <>
               <div className={css.UrlPreviewHolderGradient({ position: 'Left' })} />
               <IconButton
-                className={classNames(
-                  css.UrlPreviewHolderBtn({ position: 'Left' }),
-                  PhoneHitInPlace
-                )}
+                className={css.UrlPreviewHolderBtn({ position: 'Left' })}
                 variant="Secondary"
                 radii="Pill"
                 size="300"
@@ -204,10 +199,7 @@ export const UrlPreviewHolder = as<'div'>(({ children, ...props }, ref) => {
               <>
                 <div className={css.UrlPreviewHolderGradient({ position: 'Right' })} />
                 <IconButton
-                  className={classNames(
-                    css.UrlPreviewHolderBtn({ position: 'Right' }),
-                    PhoneHitInPlace
-                  )}
+                  className={css.UrlPreviewHolderBtn({ position: 'Right' })}
                   variant="Primary"
                   radii="Pill"
                   size="300"

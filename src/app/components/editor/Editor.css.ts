@@ -1,5 +1,9 @@
-import { style } from '@vanilla-extract/css';
+import { globalStyle, style } from '@vanilla-extract/css';
 import { color, config, DefaultReset, toRem } from 'folds';
+import { ICON_BUTTON_CLASS } from '../../../phoneGlyph.css';
+import { MOBILE_BREAKPOINT } from '../../hooks/useScreenSize';
+
+const PHONE = `screen and (max-width: ${MOBILE_BREAKPOINT}px)`;
 
 export const Editor = style([
   DefaultReset,
@@ -18,6 +22,10 @@ export const EditorOptions = style([
     padding: config.space.S200,
   },
 ]);
+
+globalStyle(`${EditorOptions} .${ICON_BUTTON_CLASS}`, {
+  '@media': { [PHONE]: { marginInline: 6 } },
+});
 
 export const EditorTextareaScroll = style({});
 
@@ -65,6 +73,10 @@ export const EditorToolbarBase = style({
 
 export const EditorToolbar = style({
   padding: config.space.S100,
+});
+
+globalStyle(`${EditorToolbar} .${ICON_BUTTON_CLASS}`, {
+  '@media': { [PHONE]: { marginInline: 4 } },
 });
 
 export const MarkdownBtnBox = style({
