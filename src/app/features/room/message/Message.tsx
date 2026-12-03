@@ -61,8 +61,12 @@ import {
 import { MessageLayout, MessageSpacing, settingsAtom } from '../../../state/settings';
 import { useSetting } from '../../../state/hooks/settings';
 import { PoseAvatar } from '../../../components/message/pose/PoseAvatar';
-import { MINDS, mindOfSender } from '../../../components/message/pose/poses';
-import { messagePose } from '../../../components/message/pose/sentiment';
+import {
+  MINDS,
+  POSE_KEY,
+  mindOfSender,
+  resolvePose,
+} from '../../../components/message/pose/poses';
 import { useEntranceDelay } from '../../../components/message/pose/entrance';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { useRecentEmoji } from '../../../hooks/useRecentEmoji';
@@ -844,7 +848,7 @@ export const Message = as<'div', MessageProps>(
     const poseJSX = !collapse && mind && (
       <PoseAvatar
         mind={mind}
-        pose={messagePose(mind, mEvent.getContent())}
+        pose={resolvePose(mind, mEvent.getContent()[POSE_KEY])}
         userId={senderId}
         alt={poseAlt}
         enter={enterDelay !== undefined}
