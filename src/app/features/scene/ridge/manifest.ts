@@ -1,7 +1,7 @@
-// The ridge backdrop's one JSON boundary: a static asset between the offline Python baker (scripts/ridge-bake/export.py, whose SCHEMA is the
-// contract) and the page; no daemon state. Main-chunk safe: types, a parser and fetch only. Wire names are snake_case; the parsed manifest is
-// camelCase and its `view` is the View (`view.ts`) the sky and the cards share. Schema 3: the whole 360 degree ring, K G-buffer cards cut into
-// azimuth tiles, each tile two files.
+// The ridge backdrop's one JSON boundary: a static asset between the offline Python baker (scripts/ridge-bake/export.py) and the page; no
+// daemon state. Main-chunk safe: types, a parser and fetch only. Wire names are snake_case; the parsed manifest is camelCase and its `view` is
+// the View (`view.ts`) the sky and the cards share. Schema 3: the whole 360 degree ring, K G-buffer cards cut into azimuth tiles, each tile two
+// files.
 import { groundRowsNeeded, type Place, type View } from './view';
 
 /** As export.py MAX_CARDS: the decode budget holds this many. */

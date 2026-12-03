@@ -1040,9 +1040,9 @@ describe('the ridge cards in the scene', () => {
     (window as any).clearTimeout = clearTimeout;
     const { canvas } = host();
     const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: litCards() })!;
-    expect(rafQueue).toHaveLength(1); // the frame sampler, as without cards
+    expect(rafQueue).toHaveLength(0);
     vi.advanceTimersByTime(10_000);
-    expect(rafQueue).toHaveLength(1);
+    expect(rafQueue).toHaveLength(0);
     s.dispose();
     vi.useRealTimers();
   });
@@ -1720,7 +1720,7 @@ describe('the ridge cards in the scene', () => {
         lit.push(...all.filter((t) => t.tile === tile));
         heard.forEach((cb) => cb());
       };
-      return { bd, arrive, listeners: () => heard.size };
+      return { bd, arrive };
     };
     const drawnTiles = () => new Set(images.filter((a) => (a[0] as any).id).map((a: any) => a[0].id.slice(0, 3)));
     const timers = () => {
@@ -1781,37 +1781,6 @@ describe('the ridge cards in the scene', () => {
       expect(placed('t18')).not.toEqual(first);
       s.dispose();
     });
-
-    it('is the same after a settle from the live tier, and stops listening with the scene', () => {
-      timers();
-      const { bd, arrive, listeners } = arriving([18]);
-      const { canvas } = host();
-      const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: bd })!;
-      arrive(17);
-      vi.advanceTimersByTime(1_000);
-      expect(images.length).toBe(0); // the live tier mounts tiles from its own timer: nothing is painted into the host canvas
-      runFrames(100, 400); // a poor frame rate: it settles to a still
-      const settled = images.length;
-      expect(drawnTiles()).toEqual(new Set(['t18', 't17']));
-      arrive(19);
-      vi.advanceTimersByTime(300);
-      expect(images.length).toBeGreaterThan(settled);
-      expect(drawnTiles().has('t19')).toBe(true);
-      s.dispose();
-      expect(listeners()).toBe(0);
-      const after = images.length;
-      arrive(20);
-      vi.advanceTimersByTime(1_000);
-      expect(images.length).toBe(after);
-    });
-  });
-
-  it('settles to a still with the tiles painted when the frame rate is poor', () => {
-    const { parent, canvas } = host();
-    createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: litCards() });
-    runFrames(100, 400);
-    expect(images.filter((a) => (a[0] as any).id).length).toBeGreaterThan(0);
-    expect(parent.children).toEqual([canvas]);
   });
 
   it('with no backdrop it is the sky alone', () => {

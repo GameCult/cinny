@@ -8,19 +8,6 @@ import type { Atmosphere } from './earthAtmosphere';
 import { domeSize, renderDome, SUN_RADIUS, sunOnScreen } from './skyDome';
 import type { Dome } from './skyDome';
 import { display8, fitDisplay } from './toneMap';
-
-export type Srgb = readonly [number, number, number];
-
-export interface SkyColours {
-  /** Top of the sky gradient, sRGB 0..255. */
-  top: Srgb;
-  /** Mid-sky band. */
-  mid: Srgb;
-  /** Colour at the horizon. */
-  horizon: Srgb;
-  /** The physical sky this palette was read from; when present the host canvas is painted from it, not from the three stops. */
-  physical?: PhysicalSky;
-}
 import type { Display, Fit } from './toneMap';
 import { moonAt } from './nightSky';
 import type { MoonSample, NightLight } from './nightSky';
@@ -29,6 +16,8 @@ import { windowFor } from './view';
 import type { Camera, View } from './view';
 import { weatherOf } from './weather';
 import type { Weather } from './weather';
+
+export type Srgb = readonly [number, number, number];
 
 export interface PhysicalSky {
   state: FixedSkyState;
@@ -47,6 +36,17 @@ export interface PhysicalSky {
   stops: { top: Srgb; mid: Srgb; horizon: Srgb };
   /** How long the bake took, ms. */
   bakeMs: number;
+}
+
+export interface SkyColours {
+  /** Top of the sky gradient, sRGB 0..255. */
+  top: Srgb;
+  /** Mid-sky band. */
+  mid: Srgb;
+  /** Colour at the horizon. */
+  horizon: Srgb;
+  /** The physical sky this palette was read from; when present the host canvas is painted from it, not from the three stops. */
+  physical?: PhysicalSky;
 }
 
 const CANON = { w: 64, h: 36 };
