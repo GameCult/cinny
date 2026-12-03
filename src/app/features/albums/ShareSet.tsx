@@ -9,9 +9,17 @@ import { uploadContent } from '../../utils/matrix';
 import { safeFile } from '../../utils/mimeTypes';
 import { getMsgContent } from '../room/msgContent';
 import { FILE_HASH_KEY, hashForSend } from './fileReceipt';
-import { ShareController, ShareState, createShareController } from './shareController';
 import { titleIn } from './albumFolders';
-import { DEFAULT_TITLE, ExistingAlbum, freshest, sendShareSet, ThreadEvent } from './shareSet';
+import {
+  DEFAULT_TITLE,
+  ExistingAlbum,
+  ShareController,
+  ShareState,
+  ThreadEvent,
+  createShareController,
+  freshest,
+  sendShareSet,
+} from './shareUpload';
 import * as css from './AlbumView.css';
 
 /** Off unless `fileZoneShare.enabled` is true. An encrypted zone is never offered the share. */

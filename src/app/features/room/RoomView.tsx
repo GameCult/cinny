@@ -26,7 +26,7 @@ import { useRoom } from '../../hooks/useRoom';
 import { AlbumView } from '../albums/AlbumView';
 import * as albumCss from '../albums/AlbumView.css';
 import { useIsFileZone } from '../albums/useAlbums';
-import { ZoneView, zoneView } from '../albums/zoneView';
+import { ZoneView, zoneView } from '../albums/buildAlbums';
 
 const FN_KEYS_REGEX = /^F\d+$/;
 const shouldFocusMessageField = (evt: KeyboardEvent): boolean => {

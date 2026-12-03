@@ -6,6 +6,7 @@
     "module": "ES2020",
     "allowJs": true,
     "strict": true,
+    "forceConsistentCasingInFileNames": true,
     "esModuleInterop": true,
     "moduleResolution": "Node",
     "resolveJsonModule": true,

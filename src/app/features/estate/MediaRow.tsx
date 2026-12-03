@@ -5,7 +5,7 @@ import { Avatar, Box, Icon, Icons, Text } from 'folds';
 import { NavGutter, NavItem, NavItemContent, NavLink } from '../../components/nav';
 import { NAV_ROOM_ICON_REST_OPACITY, NavLabel } from '../../components/nav/styles.css';
 import { EstateRoom } from './buildEstate';
-import { isFileZone } from '../albums/isFileZone';
+import { isFileZone } from '../albums/buildAlbums';
 import { useClientConfig } from '../../hooks/useClientConfig';
 import { MINDS } from '../../components/message/pose/poses';
 import { useMatrixClient } from '../../hooks/useMatrixClient';
