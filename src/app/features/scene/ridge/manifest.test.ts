@@ -65,6 +65,15 @@ describe('parseManifest', () => {
     expect(() => parseManifest({ ...w, camera: { r_max_m: 0, r_max_forward_m: 0 } }, '/')).toThrow(/camera/);
     expect(() => parseManifest({ ...w, camera: { r_max_m: 100, r_max_forward_m: 99 } }, '/')).toThrow(/camera/);
     expect(() => parseManifest({ ...w, encoding: { ...w.encoding, log_d_max: w.encoding.log_d_min } }, '/')).toThrow(/encoding/);
+    for (const key of ['ring_w', 'tile_w', 'plane_h', 'px_per_deg_h', 'px_per_deg_v'] as const) {
+      expect(() => parseManifest({ ...w, view: { ...w.view, [key]: 0 } }, '/')).toThrow(key);
+      expect(() => parseManifest({ ...w, view: { ...w.view, [key]: -1 } }, '/')).toThrow(key);
+    }
+    expect(() =>
+      parseManifest({ ...w, tiles: w.tiles.map((row: unknown[]) => [row[0], row[1], null]) }, '/')
+    ).toThrow(/cards\[2\]/);
+    expect(() => parseManifest({ ...w, place: { ...w.place, tz: undefined } }, '/')).toThrow(/place\.tz/);
+    expect(() => parseManifest({ ...w, place: { ...w.place, tz: 'Not/AZone' } }, '/')).toThrow();
   });
 });
 

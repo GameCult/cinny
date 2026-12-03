@@ -158,7 +158,13 @@ export function createBackdrop(
             return b;
           })
         );
-        if (disposed) return;
+        if (disposed) {
+          made.forEach((t) => {
+            t.canvas.width = 0;
+            t.canvas.height = 0;
+          });
+          return;
+        }
         made.push({ tile, card, canvas: lighter.light({ colour, geometry }, tile, card) });
       }
       held.set(tile, made);

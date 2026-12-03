@@ -50,6 +50,16 @@ const num = (x: unknown, label: string): number => {
   if (typeof x !== 'number' || !Number.isFinite(x)) throw new Error(`ridge manifest ${label}: not a number`);
   return x;
 };
+const pos = (x: unknown, label: string): number => {
+  const n = num(x, label);
+  if (!(n > 0)) throw new Error(`ridge manifest ${label}: must be > 0`);
+  return n;
+};
+const zone = (x: unknown): string => {
+  if (typeof x !== 'string') throw new Error('ridge manifest place.tz: not a string');
+  new Intl.DateTimeFormat('en-US', { timeZone: x });
+  return x;
+};
 
 export function parseIndex(raw: unknown): RidgeIndex {
   const r = asObj(raw, 'index');
@@ -102,6 +112,9 @@ export function parseManifest(raw: unknown, dir: string): RidgeManifest {
       };
     });
   });
+  for (let i = 0; i < k; i += 1) {
+    if (!grid.some((row) => row[i] !== null)) throw new Error(`ridge manifest cards[${i}]: empty across all tiles`);
+  }
   const enc = asObj(r.encoding, 'manifest.encoding');
   const logDMin = num(enc.log_d_min, 'encoding.log_d_min');
   const logDMax = num(enc.log_d_max, 'encoding.log_d_max');
@@ -121,16 +134,16 @@ export function parseManifest(raw: unknown, dir: string): RidgeManifest {
         lat: num(p.lat, 'place.lat'),
         lon: num(p.lon, 'place.lon'),
         altitudeKm: num(p.altitude_km, 'place.altitude_km'),
-        tz: String(p.tz ?? 'UTC'),
+        tz: zone(p.tz),
       },
       lookAzDeg: num(v.look_az_deg, 'view.look_az_deg'),
-      ringW: num(v.ring_w, 'view.ring_w'),
-      tileW: num(v.tile_w, 'view.tile_w'),
+      ringW: pos(v.ring_w, 'view.ring_w'),
+      tileW: pos(v.tile_w, 'view.tile_w'),
       tiles,
       apron: num(v.apron, 'view.apron'),
-      planeH: num(v.plane_h, 'view.plane_h'),
-      pxPerDegH: num(v.px_per_deg_h, 'view.px_per_deg_h'),
-      pxPerDegV: num(v.px_per_deg_v, 'view.px_per_deg_v'),
+      planeH: pos(v.plane_h, 'view.plane_h'),
+      pxPerDegH: pos(v.px_per_deg_h, 'view.px_per_deg_h'),
+      pxPerDegV: pos(v.px_per_deg_v, 'view.px_per_deg_v'),
       horizonRow: num(v.horizon_row, 'view.horizon_row'),
     },
     encoding: { logDMin, logDMax },

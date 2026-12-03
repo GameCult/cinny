@@ -606,7 +606,7 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
       } else if (!paintSky(canvas, sky, undefined, w, h, makeCanvas).ok) return false;
     }
     if (opts.backdrop) {
-      // The offsets this place and viewport allow, to the one owner of the pose: a rebuild at another size is a new bound, and the view eases from the pose it has.
+      // The offsets this place and viewport allow, to the heading owner: a rebuild clamps directly from the pose it has.
       const { manifest } = opts.backdrop;
       const win = windowFor(manifest.view, w, h);
       setRange((mode, phi) => offsetRange(manifest, win, mode, phi), clock());
