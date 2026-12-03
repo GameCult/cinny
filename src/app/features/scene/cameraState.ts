@@ -2,8 +2,10 @@
 // chosen mode, speed and offset (persisted, never rewritten by anything but the viewer: the clamp on the offset, `ridge/view.ts` `offsetRange`, and the bound
 // on the speed, `maxSpeed`, are derived from them at read for the mode and the bake in force) and of the hold: a manual turn (`ridge/heading.ts` `hold`) makes the
 // mode in effect 'still' until the viewer picks a mode, the one already chosen included. The hold is session state: a rebuild keeps it, a reload does not
-// (a reload is a Return). `ridge/heading.ts` integrates the view direction over the mode in effect. Main-chunk safe (no ridge code is imported at runtime), as placeState and skyState are.
-import type { RotationMode } from './ridge/heading';
+// (a reload is a Return). `ridge/heading.ts` integrates the view direction over the mode in effect. Main-chunk safe (no ridge code is imported at runtime).
+
+/** `still`: nothing turns. `offset`: the camera circles the centre, the view direction stays. `both`: the view direction turns and the camera with it. */
+export type RotationMode = 'still' | 'offset' | 'both';
 
 export const CAMERA_KEY = 'ratatoskr.camera';
 
@@ -52,15 +54,6 @@ let current: CameraChoice | undefined;
 type Listener = (next: CameraChoice, prev: CameraChoice, at: number, wasHeld: boolean) => void;
 let held = false;
 const listeners = new Set<Listener>();
-/**
- * The one reader that must have taken a change before anyone else hears of it: the heading owner (`ridge/heading.ts`), which starts a new segment of the view's
- * motion at the clock `at`. Called synchronously by the change, before every listener, so no order of registration can put a listener ahead of it, and nothing is
- * queued. Cleared by nothing: the owner outlives the scenes and the choice.
- */
-let owner: ((at: number) => void) | undefined;
-export const bindOwner = (cb: ((at: number) => void) | undefined): void => {
-  owner = cb;
-};
 const clock = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 function load(): CameraChoice {
@@ -98,7 +91,6 @@ export function setCamera(change: Partial<CameraChoice>, at: number = clock()): 
       // Storage is refused: the choice holds for this page load only.
     }
   }
-  owner?.(at);
   [...listeners].forEach((cb) => cb(next, prev, at, wasHeld));
 }
 
@@ -113,7 +105,6 @@ export function holdCamera(at: number = clock()): void {
   if (held) return;
   held = true;
   const cam = getCamera();
-  owner?.(at);
   [...listeners].forEach((cb) => cb(cam, cam, at, false));
 }
 

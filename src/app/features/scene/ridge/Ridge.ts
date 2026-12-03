@@ -5,7 +5,7 @@ import { cardArc, cardPose, HFOV_MAX_DEG, offsetRange, SEGMENT_S, sweepArc, wind
 import type { Camera, CardPose, View } from './view';
 import type { TileCard } from './manifest';
 import { residentTiles } from './ring';
-import { freeze, normalize, poseAt as headingPose, setRange, settledAt, subscribe as onHeading, turnRate } from './heading';
+import { freeze, normalize, poseAt as headingPose, setRange, subscribe as onHeading, turnRate } from './heading';
 import type { Pose } from './heading';
 import { activeAt, drawTwinkle as paintTwinkle, slotsFor, Star } from './stars';
 import { STAR_COUNT } from './nightSkyData';
@@ -165,28 +165,15 @@ const REISSUE_FRAC = 0.8;
 /** How often the arc of tiles ahead is asked for and the mounted tiles are brought up to date. */
 export const RESIDENCY_MS = 500;
 
-/** Keyframe spacing while an ease runs, ms: fine enough that the straight lines between them are the smoothstep to a pixel. */
-const EASE_KEY_MS = 50;
-/** The instants of a stretch keyed finely up to `easeMs`, then every second to SEGMENT_S: ms from the stretch's start, ascending, ending at the stretch's length. */
-const easeTimes = (easeMs: number): number[] => {
-  const times: number[] = [];
-  for (let ms = 0; ms < easeMs; ms += EASE_KEY_MS) times.push(ms);
-  times.push(easeMs);
-  for (let ms = (Math.floor(easeMs / 1000) + 1) * 1000; ms <= SEGMENT_S * 1000; ms += 1000) times.push(ms);
-  return times;
-};
-
 /**
- * The keyframes of a stretch of motion from `t0` (ms), the transform at each instant from `transformAt`: a keyframe a second for SEGMENT_S seconds, finely
- * keyed while an ease of the heading owner runs, constant under reduced motion. The cards and the sky are keyed by it alike, so they turn together.
+ * The keyframes of a stretch of motion from `t0` (ms), the transform at each instant from `transformAt`: a keyframe a second for SEGMENT_S seconds,
+ * constant under reduced motion. The cards and the sky are keyed by it alike, so they turn together.
  */
 const stretch = (t0: number, frozen: boolean, transformAt: (t: number) => string): Keyframe[] => {
   if (frozen) {
     const at = transformAt(t0);
     return [{ transform: at }, { transform: at }];
   }
-  const easeMs = Math.min(SEGMENT_S * 1000, Math.max(0, settledAt() - t0));
-  if (easeMs > 0) return easeTimes(easeMs).map((ms) => ({ transform: transformAt(t0 + ms), offset: ms / (SEGMENT_S * 1000) }));
   return Array.from({ length: SEGMENT_S + 1 }, (_, n) => ({ transform: transformAt(t0 + n * 1000) }));
 };
 

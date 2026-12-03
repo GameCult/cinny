@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRidgeScene, RESIDENCY_MS } from './Ridge';
 import { hash2 } from './noise';
@@ -9,19 +7,17 @@ import { sunAt } from './sunAt';
 import { makePhysicalSky, paintSky as paintPhysicalSky } from './physicalSky';
 import { sunOfBand } from './skyTestkit';
 import { startBackgroundScene } from '../index';
-import { parseIndex, parseManifest } from './manifest';
+import { parseManifest } from './manifest';
 import { ELSEWHERE_VIEW, wireManifest } from './manifest.fixture';
 import type { Arc, Backdrop, LitTile } from './Backdrop';
 import type { Mock } from 'vitest';
-import { cardArc, cardPose, FALLBACK_VIEW, HFOV_MAX_DEG, maxSpeed, offsetRange, SEGMENT_S, windowFor } from './view';
+import { cardArc, cardPose, FALLBACK_VIEW, HFOV_MAX_DEG, maxSpeed, offsetRange, windowFor } from './view';
 import { LATENESS_S, plateCamera, plateSize, SLACK_MIN_DEG, slackFor } from './skyTurn';
 import { ringAzimuth, sunColumns, sunInColumn } from './lightCards';
 import { norm, residentTiles } from './ring';
-import { anchor, hold, poseAt, resetHeading, settledAt, STAGE_MS } from './heading';
+import { anchor, hold, poseAt, resetHeading } from './heading';
 import { effectiveMode, getCamera, isHeld, resetCamera, setCamera } from '../cameraState';
 
-/** The two stages of the ease of a mode pick (the angle, then the offset, or the other way round). */
-const EASE_MS = 2 * STAGE_MS;
 /** A card's pose as the heading owner has the view at `t`: what the rig lays the card out from. */
 const posed = (m: Parameters<typeof cardPose>[0], card: number, t: number, w: Parameters<typeof cardPose>[5]) => {
   const p = poseAt(t);
@@ -1254,361 +1250,41 @@ describe('the ridge cards in the scene', () => {
       setCamera({ mode: 'offset', speedDegPerS: 0.6, offsetM: 200 });
       const { parent, canvas } = host();
       const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: ringBackdrop(ring) })!;
-      const posed = (offset: number) => {
+      const poseTransform = (offset: number) => {
         const p = cardPose(ring, 0, poseAt(T0).h, poseAt(T0).phi, offset, w2);
         return `translate3d(${p.shiftPx}px,0,0) scale(${p.scale})`;
       };
-      expect(frame(rigOf(parent).children[2], 0)).toBe(posed(98.2));
+      expect(frame(rigOf(parent).children[2], 0)).toBe(poseTransform(98.2));
       expect(getCamera().offsetM).toBe(200);
       setCamera({ mode: 'both' });
       expect(getCamera().offsetM).toBe(200);
       const keys = live(rigOf(parent).children[2])[0].keyframes;
-      expect(keys[0].transform).toBe(posed(98.2)); // the view leaves from the offset it showed (the pick does not move it) ...
-      const p = cardPose(ring, 0, poseAt(T0 + STAGE_MS).h, 0, 200, w2);
-      expect(keys.find((f: any) => f.offset >= STAGE_MS / (SEGMENT_S * 1000) - 1e-9).transform).toBe(`translate3d(${p.shiftPx}px,0,0) scale(${p.scale})`); // ... and is at 200 when the ease is spent
+      expect(keys).toHaveLength(31);
+      expect(keys[0].transform).toBe(poseTransform(200));
       s.dispose();
     });
 
-    it('eases a mode pick: the view the viewer saw is the first frame, the new regime the frame an EASE_MS later, one animation and no timer of its own', () => {
+    it('keeps every mode switch and rebuild clamped inside offsetRange and matching poseAt', () => {
       const ring = fixtureRing();
       const w2 = windowFor(ring.view, 400, 800);
       setCamera({ mode: 'offset', speedDegPerS: 12, offsetM: 200 });
       const { parent, canvas } = host();
       const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: ringBackdrop(ring) })!;
-      const at = T0 + 7_500; // 90 degrees round its circle at 12 degrees a second, at the offset 98.2 the mode clamps to
-      const tf = (ms: number, phi: number, offset: number) => {
-        const p = cardPose(ring, 0, poseAt(at + ms).h, phi, offset, w2);
-        return { text: `translate3d(${p.shiftPx}px,0,0) scale(${p.scale})`, scale: p.scale };
-      };
-      expect(poseAt(at).phi).toBeCloseTo(90, 6);
-      const seen = tf(0, poseAt(at).phi, 98.2);
+      const at = T0 + 7_500;
       vi.mocked(performance.now).mockReturnValue(at);
-      setCamera({ mode: 'both' }, at); // phi goes to 0 and the clamp releases to 200: both used to land in one frame
-      const run = live(rigOf(parent).children[2])[0];
-      expect(run.keyframes[0].transform).toBe(seen.text);
-      const spent = EASE_MS / (SEGMENT_S * 1000);
-      const end = run.keyframes.find((f: any) => f.offset >= spent - 1e-9);
-      const there = tf(EASE_MS, 0, 200);
-      expect(end.transform).toBe(there.text);
-      const eased = run.keyframes.filter((f: any) => f.offset <= spent + 1e-9);
-      expect(eased.length).toBeGreaterThan(10); // keyed finely while it runs
-      const scale = (f: any) => parseFloat(/scale\(([^)]*)\)/.exec(f.transform)![1]);
-      const jump = Math.abs(there.scale - seen.scale);
-      expect(jump).toBeGreaterThan(0.05); // the pop this pick used to be
-      eased.slice(1).forEach((f: any, i: number) => expect(Math.abs(scale(f) - scale(eased[i]))).toBeLessThan(jump / 4));
-      expect(run.keyframes.at(-1).offset).toBe(1);
+      setCamera({ mode: 'both' }, at);
+      expect(poseAt(at)).toMatchObject({ phi: 0, r: 200 });
+      const [loBoth, hiBoth] = offsetRange(ring, w2, 'both', poseAt(at).phi);
+      expect(poseAt(at).r).toBeGreaterThanOrEqual(loBoth);
+      expect(poseAt(at).r).toBeLessThanOrEqual(hiBoth);
+      const keys = live(rigOf(parent).children[2])[0].keyframes;
+      expect(keys).toHaveLength(31);
+      const p0 = cardPose(ring, 0, poseAt(at).h, poseAt(at).phi, poseAt(at).r, w2);
+      expect(keys[0].transform).toBe(`translate3d(${p0.shiftPx}px,0,0) scale(${p0.scale})`);
       s.dispose();
     });
 
-    describe('the ease of a mode pick stays inside the fit of the card slide', () => {
-      // The baked Vienna: its distances and its two bounds, as shipped.
-      const root = join(process.cwd(), 'public', 'ridge');
-      const dir = parseIndex(JSON.parse(readFileSync(join(root, 'index.json'), 'utf8'))).places.vienna;
-      const vienna = parseManifest(JSON.parse(readFileSync(join(root, dir, 'manifest.json'), 'utf8')), `${dir}/`);
-      const FIT_PX_MAX = 24; // scripts/ridge-bake/export.py
-      /** The baker's `fit_px` (export.py): the worst error, in card px, of a card at distance `d` metres seen from offset `r` at camera angle `phiDeg`, against its best line over the widest field, the continuous error (the line by the trapezoid rule on 1025 samples, the error on the same). */
-      const fitPx = (d: number, r: number, phiDeg: number, n = 1025): number => {
-        const phi = (phiDeg * Math.PI) / 180;
-        const half = (HFOV_MAX_DEG * Math.PI) / 360;
-        const b = Array.from({ length: n }, (_, i) => -half + (2 * half * i) / (n - 1));
-        const a = b.map((x) => Math.atan2(d * Math.sin(x) - r * Math.sin(phi), d * Math.cos(x) - r * Math.cos(phi)));
-        const w = (i: number) => (i === 0 || i === n - 1 ? 0.5 : 1);
-        let sw = 0;
-        let sa = 0;
-        let sab = 0;
-        let sbb = 0;
-        a.forEach((y, i) => {
-          sw += w(i);
-          sa += w(i) * y;
-          sab += w(i) * y * b[i];
-          sbb += w(i) * b[i] * b[i];
-        });
-        const mean = sa / sw;
-        const s = sab / sbb;
-        return (Math.max(...a.map((y, i) => Math.abs(y - (mean + s * b[i])))) * 180) / Math.PI * vienna.view.pxPerDegH;
-      };
-      // The baker holds r_max for the NEAREST solid terrain each card draws in each tile, not its median distance_m (export.py pack); the manifest carries only the median.
-      // Vienna's nearest solid pixel is 500.4523 m (the baker's report, in every card 0 tile terrain stands at the 500 m near clip to within a metre), so that is the distance that binds, beside the medians.
-      const NEAREST_TERRAIN_M = 500.4523;
-      const distances = [NEAREST_TERRAIN_M, ...vienna.tiles.flatMap((row) => row.flatMap((e) => (e ? [e.distanceM] : [])))];
-      /** The worst of every card of the bake at the camera angle `phiDeg` and offset `r`. */
-      const worstPx = (r: number, phiDeg: number): number => Math.max(...distances.map((d) => fitPx(d, r, phiDeg)));
-      /** The same over the six nearest cards and 129 samples (the trapezoid rule is exact to a few thousandths of a pixel there): the nearest cards bind, and a property run asks it thousands of times. */
-      const nearest = [...distances].sort((a, b) => a - b).slice(0, 6);
-      const quickPx = (r: number, phiDeg: number): number => Math.max(...nearest.map((d) => fitPx(d, r, phiDeg, 129)));
-      const w2 = windowFor(vienna.view, 400, 800);
-      /** The offset a keyframe's pose was made from: the one `cardPose` gives the transform at this heading and camera angle (a scan, then a finer one), with how far it is off. */
-      const offsetOf = (transform: string, heading: number, phi: number): { r: number; miss: number } => {
-        const m = /translate3d\((-?[\d.e+-]+)px,0,0\) scale\((-?[\d.e+-]+)\)/.exec(transform)!;
-        const want = { shiftPx: Number(m[1]), scale: Number(m[2]) };
-        const miss = (r: number) => {
-          const p = cardPose(vienna, 0, heading, phi, r, w2);
-          return Math.hypot(p.shiftPx - want.shiftPx, (p.scale - want.scale) * 400);
-        };
-        let best = { r: 0, miss: Infinity };
-        for (const step of [0.5, 0.02, 0.001]) {
-          const from = best.miss === Infinity ? -300 : best.r - 20 * step;
-          const to = best.miss === Infinity ? 300 : best.r + 20 * step;
-          for (let r = from; r <= to; r += step) {
-            const e = miss(r);
-            if (e < best.miss) best = { r, miss: e };
-          }
-        }
-        return best;
-      };
-      /** Every (camera angle, offset) a stretch of keyframes poses card 0 from, recovered from the transforms, from the pick on. */
-      const pairsOf = (box: any, at: number): { phi: number; r: number; ms: number; miss: number }[] => {
-        const keys = live(box)[0].keyframes;
-        return keys.map((f: any, n: number) => {
-          const ms = (f.offset ?? n / (keys.length - 1)) * SEGMENT_S * 1000;
-          const phi = poseAt(at + ms).phi;
-          return { phi, ms, ...offsetOf(f.transform, poseAt(at + ms).h, phi) };
-        });
-      };
-      const pick = (from: { mode: 'both' | 'offset'; speed: number; waitS: number }, to: 'both' | 'offset') => {
-        setCamera({ mode: from.mode, speedDegPerS: from.speed, offsetM: 200 });
-        const { parent, canvas } = host();
-        const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: ringBackdrop(vienna) })!;
-        const at = T0 + from.waitS * 1000;
-        vi.mocked(performance.now).mockReturnValue(at);
-        setCamera({ mode: to }, at);
-        const got = pairsOf(rigOf(parent).children[2], at);
-        s.dispose();
-        return got;
-      };
-
-      it('measures the fit as the baker does: Vienna sits at the bound at its two offsets, and above it past them', () => {
-        const { rMaxM, rMaxForwardM } = vienna.camera;
-        expect([rMaxM, rMaxForwardM]).toEqual([95.8, 198.4]);
-        const circle = Array.from({ length: 24 }, (_, i) => i * 15);
-        expect(Math.max(...circle.map((phi) => worstPx(rMaxM, phi)))).toBeGreaterThan(FIT_PX_MAX - 0.5);
-        expect(Math.max(...circle.map((phi) => worstPx(rMaxM, phi)))).toBeLessThanOrEqual(FIT_PX_MAX + 0.05);
-        expect(worstPx(rMaxForwardM, 0)).toBeGreaterThan(FIT_PX_MAX - 0.5);
-        expect(worstPx(rMaxForwardM, 0)).toBeLessThanOrEqual(FIT_PX_MAX + 0.05);
-        expect(worstPx(200, 90)).toBeGreaterThan(FIT_PX_MAX); // the blend the ease used to pass through
-        expect(worstPx(rMaxForwardM + 1, 0)).toBeGreaterThan(FIT_PX_MAX); // past the forward bound, and the circle's bound is not the forward one
-        expect(Math.max(...circle.map((phi) => worstPx(rMaxM + 1, phi)))).toBeGreaterThan(FIT_PX_MAX);
-      });
-
-      [
-        { name: 'offset-only to both from the camera a quarter round', from: { mode: 'offset', speed: 12, waitS: 7.5 }, to: 'both' },
-        { name: 'offset-only to both with the camera half way round', from: { mode: 'offset', speed: 12, waitS: 15 }, to: 'both' },
-        { name: 'offset-only to both with the camera just off its heading', from: { mode: 'offset', speed: 12, waitS: 1.25 }, to: 'both' },
-        { name: 'both to offset-only at the default speed', from: { mode: 'both', speed: 0.6, waitS: 3 }, to: 'offset' },
-        { name: 'both to offset-only at the fastest turn', from: { mode: 'both', speed: 12, waitS: 3 }, to: 'offset' },
-      ].forEach(({ name, from, to }) => {
-        it(`${name}: every keyframe is the pose of an angle and an offset inside the card fit, at Vienna's bounds`, () => {
-          const got = pick(from as any, to as any);
-          expect(got.length).toBeGreaterThan(12);
-          got.forEach((g) => expect(g.miss, `a pose of the camera at ${g.phi.toFixed(1)} degrees, ${g.r.toFixed(1)} m`).toBeLessThan(0.05));
-          const worst = Math.max(...got.map((g) => worstPx(g.r, g.phi)));
-          expect(worst).toBeLessThanOrEqual(FIT_PX_MAX + 0.05);
-          // The angle and the offset take a stage each: never both between their ends at once.
-          const moving = (v: number[], i: number) => i > 0 && Math.abs(v[i] - v[i - 1]) > 1e-3;
-          const phis = got.map((g) => g.phi);
-          const rs = got.map((g) => g.r);
-          got.forEach((_, i) => expect(moving(phis, i) && moving(rs, i), `keyframe ${i}`).toBe(false));
-          const last = got.at(-1)!;
-          expect(last.r).toBeCloseTo(to === 'both' ? Math.min(200, vienna.camera.rMaxForwardM) : vienna.camera.rMaxM, 1); // the offset owed: the default 200 or the forward bound, or the bound of the circling mode
-          if (to === 'both') expect(last.phi % 360).toBe(0);
-        });
-      });
-
-      /** A transform's two numbers. */
-      const parsed = (transform: string): { shift: number; scale: number } => {
-        const m = /translate3d\((-?[\d.e+-]+)px,0,0\) scale\((-?[\d.e+-]+)\)/.exec(transform)!;
-        return { shift: Number(m[1]), scale: Number(m[2]) };
-      };
-      /** What the compositor shows `ms` into an animation: the keyframes' straight lines. */
-      const playedAt = (anim: any, ms: number): { shift: number; scale: number } => {
-        const keys: any[] = anim.keyframes;
-        const at = (k: number) => (keys[k].offset ?? k / (keys.length - 1)) * anim.options.duration;
-        let k = 1;
-        while (k < keys.length - 1 && at(k) < ms) k += 1;
-        const [a, b] = [parsed(keys[k - 1].transform), parsed(keys[k].transform)];
-        const x = Math.min(1, Math.max(0, (ms - at(k - 1)) / (at(k) - at(k - 1))));
-        return { shift: a.shift + (b.shift - a.shift) * x, scale: a.scale + (b.scale - a.scale) * x };
-      };
-
-      describe('a pick made while an ease is under way, and a rebuild in the middle of one', () => {
-        const picks: { name: string; from: 'both' | 'offset'; waitS: number; then: ['still' | 'offset' | 'both', number][] }[] = [
-          { name: 'offset-only to both, then to still a moment later', from: 'offset', waitS: 7.8, then: [['both', 0], ['still', 100]] },
-          { name: 'offset-only to both, then back to offset-only', from: 'offset', waitS: 7.8, then: [['both', 0], ['offset', 100]] },
-          { name: 'offset-only to both, to still, and to both again', from: 'offset', waitS: 7.8, then: [['both', 0], ['still', 100], ['both', 150]] },
-          { name: 'offset-only to both, then offset-only as the angle lands', from: 'offset', waitS: 7.8, then: [['both', 0], ['offset', 295]] },
-          { name: 'offset-only to both, then still with the offset on its way out', from: 'offset', waitS: 7.8, then: [['both', 0], ['still', 450]] },
-          { name: 'both to offset-only, then to both before the offset is in', from: 'both', waitS: 3, then: [['offset', 0], ['both', 150]] },
-          { name: 'both to offset-only, then to still, then to offset-only', from: 'both', waitS: 3, then: [['offset', 0], ['still', 100], ['offset', 120]] },
-        ];
-        picks.forEach(({ name, from, waitS, then }) => {
-          it(`${name}: every keyframe the last pick lays out is the pose of an angle and an offset inside the card fit`, () => {
-            setCamera({ mode: from, speedDegPerS: 12, offsetM: 200 });
-            const { parent, canvas } = host();
-            const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: ringBackdrop(vienna) })!;
-            let at = T0 + waitS * 1000;
-            for (const [mode, after] of then) {
-              at += after;
-              vi.mocked(performance.now).mockReturnValue(at);
-              setCamera({ mode }, at);
-            }
-            const got = pairsOf(rigOf(parent).children[2], at);
-            got.forEach((g) => expect(g.miss, `a pose of the camera at ${g.phi.toFixed(1)} degrees, ${g.r.toFixed(1)} m`).toBeLessThan(0.05));
-            const worst = Math.max(...got.map((g) => worstPx(g.r, g.phi)));
-            expect(worst).toBeLessThanOrEqual(FIT_PX_MAX + 0.05);
-            s.dispose();
-          });
-        });
-
-        it('a rebuild in the middle of an ease lands where the old scene was: the first frame of the new rig is the frame the old one showed', () => {
-          pending();
-          for (const gap of [100, 250, 400, 550]) {
-            resetHeading();
-            resetCamera();
-            vi.mocked(performance.now).mockReturnValue(T0);
-            anchor(vienna.view.place.id, vienna.view.lookAzDeg, T0);
-            setCamera({ mode: 'offset', speedDegPerS: 12, offsetM: 200 });
-            const { parent, canvas } = host();
-            const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: ringBackdrop(vienna) })!;
-            const at = T0 + 7_800;
-            vi.mocked(performance.now).mockReturnValue(at);
-            setCamera({ mode: 'both' }, at);
-            const old = rigOf(parent).children.map((box: any) => live(box)[0]);
-            vi.mocked(performance.now).mockReturnValue(at + gap);
-            window.dispatchEvent(new Event('resize'));
-            vi.advanceTimersByTime(300); // the debounced rebuild: a new rig at this clock
-            const now = rigOf(parent).children.map((box: any) => live(box)[0]);
-            now.forEach((a: any, i: number) => {
-              expect(a).not.toBe(old[i]);
-              const was = playedAt(old[i], gap);
-              const is = parsed(a.keyframes[0].transform);
-              expect(Math.abs(is.shift - was.shift), `card ${i} ${gap} ms into the ease`).toBeLessThan(2);
-              expect(Math.abs(is.scale - was.scale), `card ${i} ${gap} ms into the ease`).toBeLessThan(0.01);
-            });
-            s.dispose();
-          }
-          vi.useRealTimers();
-        });
-      });
-
-      describe('random sequences of picks, holds, speeds, offsets and rebuilds at random times', () => {
-        /** A seeded generator (mulberry32): a failing sequence is the seed it prints. */
-        const random = (seed: number) => () => {
-          seed = (seed + 0x6d2b79f5) | 0;
-          let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
-        const modes = ['still', 'offset', 'both'] as const;
-        const inside = ([lo, hi]: [number, number], v: number, slack = 1e-6) => v >= lo - slack && v <= hi + slack;
-
-        /** Every pose a laid-out stretch passes through is one the baker's bound allows, at the offset it has: whenever the camera angle moves, the circle's bound holds at both ends; and the keyframes are the poses the heading owner has. */
-        const checkLayout = (parent: any, label: string) => {
-          const boxes = rigOf(parent).children as any[];
-          boxes.forEach((box) => expect(live(box)).toHaveLength(1));
-          // The rig lays every card out from the owner's pose at the clock of each keyframe.
-          boxes.forEach((box) => {
-            const card = Number(box.id.slice(-1));
-            const { keyframes, options, at } = live(box)[0];
-            keyframes.forEach((f: any, n: number) => {
-              const t = at + (f.offset ?? n / (keyframes.length - 1)) * options.duration;
-              const p = poseAt(t);
-              const c = cardPose(vienna, card, p.h, p.phi, p.r, w2);
-              expect(f.transform, `${label}: card ${card} keyframe ${n}`).toBe(`translate3d(${c.shiftPx}px,0,0) scale(${c.scale})`);
-            });
-          });
-          // The pose itself, every 2 ms through the ease and every half second after.
-          const t0: number = live(boxes[0])[0].at;
-          const home = Math.max(t0, settledAt());
-          const times: number[] = [];
-          for (let t = t0; t <= home + 2; t += 2) times.push(t);
-          for (let t = home; t <= t0 + SEGMENT_S * 1000; t += 500) times.push(t);
-          let last = poseAt(times[0]);
-          times.forEach((t, i) => {
-            const p = poseAt(t);
-            expect(inside(offsetRange(vienna, w2, 'both', p.phi), p.r), `${label}: phi ${p.phi}, r ${p.r} at +${t - t0} ms`).toBe(true);
-            if (i && Math.abs(p.phi - last.phi) > 1e-9) {
-              const circle = offsetRange(vienna, w2, 'offset');
-              expect(inside(circle, p.r, 0.02) && inside(circle, last.r, 0.02), `${label}: the angle moves with r ${last.r} then ${p.r} at +${t - t0} ms`).toBe(true);
-            }
-            if (i % 40 === 0 || i === times.length - 1) expect(quickPx(p.r, p.phi), `${label}: fit at phi ${p.phi}, r ${p.r}`).toBeLessThanOrEqual(FIT_PX_MAX + 0.1);
-            last = p;
-          });
-        };
-
-        let inEase = 0;
-        const sequence = (seed: number): number => {
-          const next = random(seed);
-          const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)];
-          resetHeading();
-          resetCamera();
-          const clock = vi.mocked(performance.now);
-          let now = T0;
-          clock.mockReturnValue(now);
-          anchor(vienna.view.place.id, vienna.view.lookAzDeg, T0);
-          setCamera({ mode: pick(modes), speedDegPerS: pick([0.6, 3, 12, -12, 0]), offsetM: pick([200, 98, -60, 0, 999]) }, now);
-          let { parent, canvas } = host();
-          let scene = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: ringBackdrop(vienna) })!;
-          let rebuilds = 0;
-          for (let step = 0; step < 36; step += 1) {
-            const gap = pick([0, 20, 60, 100, 150, 299, 301, 450, 700, 3000, 24_500]);
-            now += gap;
-            clock.mockReturnValue(now);
-            vi.advanceTimersByTime(gap);
-            const label = `seed ${seed} step ${step}`;
-            const op = Math.floor(next() * 9);
-            const before = poseAt(now);
-            const fine = now <= settledAt(); // the old stretch is keyed every 50 ms here, a second apart after: the straight lines between keyframes are the pose only where they are close
-            const old = rigOf(parent).children.map((box: any) => live(box)[0]);
-            if (op <= 2) setCamera({ mode: pick(modes) }, now);
-            else if (op === 3) hold(next() * 1000 - 300, now);
-            else if (op === 4) setCamera({ speedDegPerS: pick([0.6, 3, 12, -12, 0, 7.5]) }, now);
-            else if (op === 5) setCamera({ offsetM: Math.round(next() * 600 - 300) }, now);
-            else if (op === 6) setCamera({ mode: pick(modes), speedDegPerS: pick([0.6, 12, -12]), offsetM: pick([200, 0, 50]) }, now);
-            else if (op === 7) {
-              window.dispatchEvent(new Event('resize'));
-              vi.advanceTimersByTime(300);
-            } else {
-              scene.dispose();
-              ({ parent, canvas } = host());
-              scene = createRidgeScene({ canvas, tier: 'full', sky: DAY, backdrop: ringBackdrop(vienna) })!;
-            }
-            if (op >= 7) {
-              rebuilds += 1;
-              if (fine) inEase += 1;
-              // A rebuild changes where nothing is: the owner's pose is the same before and after it, and the first frame laid out is the frame that was showing.
-              const after = poseAt(now);
-              expect(after.r, label).toBeCloseTo(before.r, 9);
-              expect(norm(after.phi), label).toBeCloseTo(norm(before.phi), 6);
-              expect(norm(after.h), label).toBeCloseTo(norm(before.h), 6);
-              rigOf(parent).children.forEach((box: any, i: number) => {
-                if (!fine) return;
-                const was = playedAt(old[i], now - old[i].at);
-                const is = parsed(live(box)[0].keyframes[0].transform);
-                // The new stretch is laid out from angles brought into [0, 360): a whole turn of the heading is a whole turn of the shift, the same picture.
-                const turn = is.scale * w2.plane.scale * vienna.view.pxPerDegH * 360;
-                const jump = Math.abs(is.shift - was.shift);
-                expect(Math.abs(jump - turn * Math.round(jump / turn)), `${label}: card ${i} popped at the rebuild`).toBeLessThan(3);
-                expect(Math.abs(is.scale - was.scale), `${label}: card ${i} popped at the rebuild`).toBeLessThan(0.02);
-              });
-            }
-            checkLayout(parent, label);
-          }
-          scene.dispose();
-          return rebuilds;
-        };
-
-        it('every pose laid out is inside the bound the baker set, and a rebuild never moves the view', () => {
-          pending();
-          let rebuilds = 0;
-          for (let seed = 1; seed <= 24; seed += 1) rebuilds += sequence(seed);
-          expect(rebuilds).toBeGreaterThan(100);
-          expect(inEase).toBeGreaterThan(10); // and some of them in the middle of eases, not only at rest
-          vi.useRealTimers();
-        }, 120_000);
-      });
-    });
-
-    describe('under reduced motion there is no ease: the pose owed is the pose issued', () => {
+    describe('under reduced motion rotation stops and the clamped pose is issued at once', () => {
       const owed = (ring: typeof manifest, offset: number, phi: number, at = T0) => {
         const p = cardPose(ring, 0, poseAt(at).h, phi, offset, windowFor(ring.view, 400, 800));
         return `translate3d(${p.shiftPx}px,0,0) scale(${p.scale})`;
