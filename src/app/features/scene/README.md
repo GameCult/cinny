@@ -1,10 +1,8 @@
 # Background scene
 
-**Default: the ridge scene** (`ridge/`): no per-frame WebGL (the baked cards are lit once per scene build, in a WebGL2 context that is released after). `startBackgroundScene` runs it unless the client
-config says `backgroundScene.style: 'raymarch'`; the tier flag still defaults to `off`, and null still
-means "keep the CSS ground". Everything below this section describes the opt-in ray-march scene.
+The ridge scene (`ridge/`): no per-frame WebGL (the baked cards are lit once per scene build, in a WebGL2 context that is released after). `startBackgroundScene` runs it; the tier flag still defaults to `off`, and null still means "keep the CSS ground".
 
-- `ridge/Ridge.ts` `createRidgeScene({ canvas, tier, probe?, onProbe?, sky?, backdrop? })` returns `{ login, dispose }` or
+- `ridge/Ridge.ts` `createRidgeScene({ canvas, tier, probe?, onProbe?, sky?, backdrop? })` returns `{ dispose }` or
   null (tier `off`, no 2D context). It paints the sky (`ridge/physicalSky.ts`, from the `SkyColours` the host passes) into a sky plate (`ridge/skyTurn.ts`): one element over the host
   canvas, the viewport's width plus its slack of sky each side (20 degrees, more as the turn speeds up: the margin of the speed in force over a tick and 2 s of lateness, and 14 degrees of travel), centred on the heading `heading.ts` owns, holding the sky with the real stars, the moon and the lines baked into it and a
   twinkle canvas for the swinging stars (`ridge/stars.ts`) over it. The sky is at infinity, so one animation slides the plate by the heading's turn at the cards' px per degree, on the
@@ -44,18 +42,7 @@ means "keep the CSS ground". Everything below this section describes the opt-in 
   anywhere (404, a manifest that is not schema 3, no tile that will decode, no WebGL2, a lighting pass that throws) is the sky-only scene on `FALLBACK_VIEW`,
   told to the host by the live scene alone, through `onPlanesFail` when the live scene has no cards and `onPlanesOk` when a later one has them (never from a stale
   or disposed build); it is never `onCompileFail`. `vite.config.js` copies `public/ridge` into `dist/public/`.
-- `harness/scene/bundle.cjs <out> ridge` builds a standalone page (`?tier=`, `?probe=1`).
-- Not yet measured on a phone: see the PR description.
-
-## Ray-march scene
-
-A two-pass WebGL2 scene for the client's background canvas: an infinite terrain of CultMath
-noise with a world tree at its centre, dusk atmosphere and clouds, and a camera that pulls back
-from the tree on login. It is a self-contained module; nothing in the client imports it yet.
-Integration (a canvas under the app, `startBackgroundScene`, `login()` when the session starts,
-`dispose()`) is Void's cut `terrain-background`; the personas (`orbiting-personas`) and the squirrel
-are later cuts. This PR is the render core plus the contract the host needs: flag, tier, failure
-callbacks and the creature sizing rule. Nothing has drawn a creature.
+- `harness/scene/bundle.cjs <out>` builds a standalone page (`?tier=`, `?probe=1`).
 
 ## Ridge scene: Vienna and the weather
 
@@ -93,73 +80,3 @@ duration, with the humidity as the fallback when the sun is low (`ridge/weatherF
 The view is a full-viewport turning surface and, top left, a toolbar rail (Return, View, Time, Sky, Place; every icon `PhoneHit`) beside one panel at a time. View (`view/ViewSubmenu.tsx`): rotation mode, speed (bounded by `view.ts` `maxSpeed` for the mode) and the signed parallax offset (`offsetRange`), each written to `cameraState.ts` on release. Time (`view/TimeSubmenu.tsx`): the sky menu's moments and free moment, unchanged, to `skyState.ts` `setSkyChoice`. Sky (`view/SkySubmenu.tsx`): the constellation lines (`setConstellationLines`, the one setter). Place (`view/PlaceSubmenu.tsx`): a carousel of the baked places (`manifest.ts` `listPlaces`: the index's list, each named by its manifest; a card is the name and the place-local time of the moment the sky draws there, `skyMoment.ts` `momentFor` (the clock under Auto, ticking each minute; the picked moment otherwise); swipe, arrows or a tap pick, through `placeState.ts` `setPlaceChoice`; absent while the index lists one place) and every data credit (terrain, stars, lines, and the weather only for a place with a feed; ruling ridge-view-credits-home). A pick makes `index.ts` rebuild the scene, which re-resolves the place; the sky's place in the store (`skyState.ts` `getSkyPlace`, what the carousel, credits and ink read) is written only when that scene is made (`skyPlace.ts` `drawnView`), so a place whose tiles do not come stays pending while the canvas, the carousel and the store keep the place that is up (the loader's own backoff asks again), and a pick of it again gives the pending build up for a fresh one. Return calls `setCamera` with the chosen mode, which ends a hold.
 
 Manual turning (`view/turning.ts`) happens only inside the view: a one-finger or mouse horizontal drag turns the heading one for one with the far sky (`dh = -dx / (pxPerDegH x plane.scale)`), the arrows 5 degrees (Shift 15), a horizontal wheel or swipe one for one; each event calls `heading.hold`, which re-issues the rig, and the rotation stays held until a mode is picked or Return is pressed. Pitch is never turned. While a pointer is down the panel and rail fade.
-
-## Entry points
-
-- `index.ts` `startBackgroundScene(config.backgroundScene, capabilities, options)` is the host's
-  door. The client config's `backgroundScene.tier` (`off` default, `still`, `low`, `full`) is the
-  feature flag and the ceiling; `tier.ts` lowers it for `saveData`, low memory or few cores. At
-  `off` nothing is imported and no canvas context is requested; otherwise `Scene.ts` loads on
-  demand, so it stays out of the main chunk; if that chunk fails to load the error goes to
-  `onCompileFail` and the door returns null, it does not throw.
-- `Scene.ts` `createScene({ canvas, tier, onCompileFail, onContextLost, ... })` returns
-  `{ login, dispose }`, or `null` (keep the CSS ground then) when the tier is `off`, WebGL2 is missing, neither
-  `EXT_color_buffer_float` nor `EXT_color_buffer_half_float` exists (`onUnavailable` says which; with
-  only the half extension the prepass start target is RGBA16F, written rounded down), or a shader fails to compile (`onCompileFail` gets the
-  `ShaderCompileError`; programs already linked are freed). `still` is a live rendered frame, not a
-  baked image: it runs the full pipeline once at the top level and stops; `low` starts the ladder at level 2; `full` at level 0. A lost WebGL context
-  stops the scene for good and calls `onContextLost`; the scene never rebuilds itself. `host.ts` disposes it, drops
-  `data-scene` so the CSS ground shows, and starts a fresh scene on `webglcontextrestored`. It caps at 30 fps, pauses when
-  the tab is hidden, renders 32 frames and stops under `prefers-reduced-motion` (a change of the
-  preference while it runs freezes or thaws it), and steps down a
-  quality ladder (`budget.ts`) against a 4 ms GPU budget when timer queries exist.
-- `creatures.ts` the creature record and `creatureScale`: a neutral creature is one fixed size and
-  overrides `sizeBucket`. The bucket names and scales are placeholders until the persona cut owns them.
-- `camera.ts` the pull-back path as pure functions (`pullProgress`, `cameraPose`).
-- `world.ts` every world number, and the Lipschitz bounds the sphere trace steps by. The GLSL
-  `#define`s are generated from it; no number is written twice.
-- `shaders/` `sdf.glsl` (the distance bound pass 0 and pass 1 share), pass 0 `prepass.frag.glsl`, pass 1 `terrain.frag.glsl`, pass 2 `atmosphere.frag.glsl`, `resolve.frag.glsl` (TAA),
-  `composite.frag.glsl`, plus CultLib's vendored GLSL (`shaders/README.md`).
-
-## How it renders
-
-0. **Cone prepass** (`prepass.frag.glsl`, one texel per 8x8 tile of pass 1): marches one ray per
-   tile, shrinking each step by the widest any ray of the tile strays from it, so every step is
-   free for the whole tile. It stores the distance no ray of the tile can have hit before, or
-   `W_FAR` when the whole tile climbs out above the highest geometry. Pass 1 starts its rays
-   there. `createScene({ prepass: false })` skips it (the measurement baseline).
-1. **Solid pass** (`terrain.frag.glsl`, 0.4-0.75 of canvas resolution): sphere trace of
-   `min(terrain, tree)`. Terrain height is `mask(r) * (A * fbm + E * phacelle)`, with
-   `cultmath_fbm_grad(...).w` and `cultmath_phacelle(...).cos.w`. It writes lit colour with
-   coverage and the hit distance (second render target).
-2. **Atmosphere pass** (0.25-0.5 of canvas): closed-form exponential height fog plus a cloud
-   slab marched with a few jittered steps, both only up to the hit distance from pass 1.
-3. **Resolve**: TAA on the atmosphere (Halton jitter, history reprojected by the pass-1 depth,
-   3x3 neighbourhood clamp, 1/8 blend; reset on resize, level change and wake).
-4. **Composite** at canvas resolution: solid over analytic sky, then the atmosphere, ACES
-   tonemap, dither.
-
-`createScene({ onTraceStats })` measures the trace: pass 1 gets a step-count output and an extra
-render target, read back every 8th frame through a pixel-pack buffer and a fence (never waited
-on), and reports mean steps per pixel. Unset, neither the output nor the target exists.
-
-## The step bound, and what is not proven
-
-The trace steps by `(y - h(x, z)) / sqrt(1 + G^2)`, `G` the Lipschitz bound of the height field,
-computed from `SNOISE_LIPSCHITZ` (CultMath's constant for `snoise`) in `world.ts`. Above the
-envelope (fbm plus the erosion amplitude) the step uses the envelope's bound alone and Phacelle is
-not evaluated.
-
-- The Phacelle gradient bound `phacelleGradBound` (7.0) is Libby's measured sup (6.63 at
-  |side| = 1.5, n = 0, CultLib PR #1 head 990521b3) plus margin: a measurement, not a proof.
-  The shader fixes roughness n = 0; a nonzero n needs the bound divided by (1 - n).
-- The bound makes grazing rays crawl. A ray that exhausts its steps while still below the highest
-  terrain is ended as a distant surface (fog hides it). That is a visible approximation, not a
-  hit proven by the march.
-- The low-resolution atmosphere samples pass-1 depth nearest, so silhouettes of near objects
-  carry a thin fog halo.
-
-## Measured and not measured
-
-See the pull request or `harness/scene/README.md` for the numbers and how they were taken. They
-come from a software rasterizer, not a GPU, and nothing has been run on a phone.

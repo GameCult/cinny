@@ -15,15 +15,8 @@ export interface Capabilities {
   hardwareConcurrency?: number;
 }
 
-/**
- * 'ridge': baked ridge cards lit once per sky in WebGL2, no per-frame WebGL (default). 'raymarch': the sphere-traced world with its tree and
- * clouds.
- */
-export type SceneStyle = 'ridge' | 'raymarch';
-
 export interface BackgroundSceneConfig {
   tier?: SceneTier;
-  style?: SceneStyle;
   /** The baked ridge place to show (a key of the ridge index); unknown or absent: the index's default. */
   place?: string;
   /** Let the page URL switch on the diagnostic overlays (`?probe=1`, `?tierlabel=1`) in a production build. Default: no. */

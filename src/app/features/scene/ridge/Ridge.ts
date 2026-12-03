@@ -1,4 +1,4 @@
-import type { Scene, SceneOptions } from '../Scene';
+import type { SceneTier } from '../tier';
 import { overlayRequested } from '../debugOverlays';
 import { FrameSampler, FrameStats } from './probe';
 import { skyColours, SkyColours, Srgb } from './skyColour';
@@ -17,7 +17,13 @@ import type { NightBodies } from './nightBodies';
 import { drawRainTile, RAIN_TILES } from './rain';
 import type { Arc, Backdrop, LitTile } from './Backdrop';
 
-export type RidgeOptions = Pick<SceneOptions, 'canvas' | 'tier'> & {
+export interface Scene {
+  dispose(): void;
+}
+
+export type RidgeOptions = {
+  canvas: HTMLCanvasElement;
+  tier?: SceneTier;
   /** Show the rAF median/p95 readout. Default: the page URL has `?probe=1`, where `debug` allows it. */
   probe?: boolean;
   /** The diagnostic overlays may be asked for by URL (debugOverlays.ts). Default: no. */
@@ -187,10 +193,10 @@ const stretch = (t0: number, frozen: boolean, transformAt: (t: number) => string
 };
 
 /**
- * The ridge scene: same contract as `createScene` ({ login, dispose }, null for "keep the CSS
- * ground"). It draws the sky, the stars, the lit ridge cards when given a `backdrop` (none: the sky alone) and the rain. The scene itself
- * requests no WebGL: the cards arrive lit (`lightCards.ts`, once per scene build) and only 2D contexts are asked of the host canvas. The host canvas holds the baked sky; it and
- * its parent must be positioned, and the canvas should fill the parent.
+ * The ridge scene ({ dispose }, null for "keep the CSS ground"). It draws the sky, the stars, the lit ridge cards when given a `backdrop`
+ * (none: the sky alone) and the rain. The scene itself requests no WebGL: the cards arrive lit (`lightCards.ts`, once per scene build) and
+ * only 2D contexts are asked of the host canvas. The host canvas holds the baked sky; it and its parent must be positioned, and the canvas
+ * should fill the parent.
  */
 export function createRidgeScene(opts: RidgeOptions): Scene | null {
   const tier = opts.tier ?? 'full';
@@ -779,9 +785,6 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
   reducedMotion?.addEventListener?.('change', onMotionChange);
 
   return {
-    login() {
-      // No camera to pull back; the sky is the same before and after.
-    },
     dispose() {
       if (disposed) return;
       disposed = true;

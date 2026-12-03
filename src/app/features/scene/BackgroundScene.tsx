@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import { useClientConfig } from '../../hooks/useClientConfig';
-import { getFallbackSession } from '../../state/sessions';
 import { mountBackgroundScene } from './host';
 import { setSceneDrawn } from './sceneDrawn';
 import { SceneViewHost } from './SceneViewHost';
@@ -24,7 +23,6 @@ export function BackgroundScene() {
     const canvas = canvasRef.current;
     if (!enabled || !canvas) return undefined;
     const dispose = mountBackgroundScene(config, readCapabilities(navigator), canvas, {
-      loggedIn: !!getFallbackSession(),
       onActive: (sky) => setSceneDrawn(true, sky),
       onInactive: () => setSceneDrawn(false),
       // eslint-disable-next-line no-console
