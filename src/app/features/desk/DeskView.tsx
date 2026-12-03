@@ -151,7 +151,7 @@ export function DeskView({ mind, label, list, unverified, now = Date.now() }: De
   const desk = buildDesk(list, unverified);
   const skyInk = useSkyInk();
   // Slice 1 has no session, so nothing on the desk is the viewer's answer yet.
-  const mood = deskMood(desk.counts.open, 0);
+  const mood = deskMood(desk.counts.open);
   return (
     <section aria-label={`${label}'s desk`}>
       <Status desk={desk} label={label} />

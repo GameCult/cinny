@@ -291,12 +291,12 @@ describe('DeskEntry', () => {
     expect(bare(link(0))).toBe('Desk');
     expect(link(0)).toContain('href="/desk/void"');
   });
-  it('is pinned when nothing is published, and when only settled forks exist', () => {
-    [undefined, { ...STATES.settled, open_count: 0 }].forEach((state) => {
-      setDeskSource(() => state);
-      expect(bare(entry('void'))).toBe('Desk');
-      expect(entry('void')).toContain('href="/desk/void"');
-    });
+  it('is omitted when nothing is published, and pinned when settled forks exist', () => {
+    setDeskSource(() => undefined);
+    expect(entry('void')).toBe('');
+    setDeskSource(() => ({ ...STATES.settled, open_count: 0 }));
+    expect(bare(entry('void'))).toBe('Desk');
+    expect(entry('void')).toContain('href="/desk/void"');
   });
   it('shows no count before the hash check has landed, so a card about to be withdrawn is never counted', () => {
     setDeskSource(() => STATES.blocked);
