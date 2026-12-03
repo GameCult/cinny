@@ -1,11 +1,10 @@
 import type { Scene } from './ridge/Ridge';
 import { BackgroundSceneConfig, Capabilities, SceneTier, resolveTier } from './tier';
-import { debugOverlaysAllowed } from './debugOverlays';
 import { getConstellationLines, getSkyChoice, skyBandAt, subscribe } from './skyState';
 import type { FixedSkyState, SkyChoice } from './ridge/skyMoment';
 import { drawnView, ensureSkyPlace, resetSkyPlanes } from './skyPlace';
 import { subscribePlaceChoice } from './placeState';
-import type { SkyColours } from './ridge/skyColour';
+import type { SkyColours } from './ridge/physicalSky';
 import type { Backdrop } from './ridge/Backdrop';
 import { FALLBACK_VIEW, HFOV_MAX_DEG, maxSpeed } from './ridge/view';
 
@@ -71,7 +70,7 @@ const holdsATile = (backdrop: Backdrop, stop: AbortSignal): Promise<void> =>
 
 async function prepare(
   config: BackgroundSceneConfig | undefined,
-  options: StartOptions & { tier: SceneTier; debug?: boolean },
+  options: StartOptions & { tier: SceneTier },
   choice: SkyChoice,
   /** Nothing with a ridge is up to wait behind: the page's first scene, or a rebuild over a scene that is the sky alone. It waits against the deadline and, with no tile, is the sky alone. */
   first: boolean,
@@ -205,7 +204,6 @@ export async function startBackgroundScene(
 ): Promise<StartedScene | null> {
   const tier = resolveTier(config, capabilities);
   if (tier === 'off') return null;
-  const debug = debugOverlaysAllowed(config);
   // What the host was last told of the planes: only the live scene speaks, and only when its state changes.
   let planesFailed = false;
   const announce = (planesFail: Error | null) => {
@@ -213,7 +211,7 @@ export async function startBackgroundScene(
     if (!planesFail && planesFailed) options.onPlanesOk?.();
     planesFailed = planesFail !== null;
   };
-  const prepared = (choice: SkyChoice, first: boolean, stop: AbortSignal) => prepare(config, { ...options, tier, debug }, choice, first, stop);
+  const prepared = (choice: SkyChoice, first: boolean, stop: AbortSignal) => prepare(config, { ...options, tier }, choice, first, stop);
   resetSkyPlanes();
   const choice = getSkyChoice();
   const key0 = await skyKey(config, choice);

@@ -3,8 +3,8 @@
 // `?views=214:0:200,0:0:200,100:0:200,214:90:98.2`  one column per view `heading:phi:offset` (degrees, degrees, metres) at one sky (`?sky=2`, an index of SKIES, noon by default); a heading
 //               of 360 or 0 is across north. `&sun=100:6` puts the sun of that sky at azimuth 100, 6 degrees up (the stars are always those of the moment the sheet is opened). The offset is clamped to the place's range as the app does (phi 0: the bake's forward bound, any other phi: the worst-case bound), and a phi other than 0 is the offset-only rotation mode, the camera circling the centre.
 // `?place=vienna`  the baked place (index.json's default if absent)
-// `?preset=all|physical|swiss|poster|painterly|painterly-cel-2|painterly-cel-3|painterly-cel-4` (default all: one row each; painterly is DEFAULT_LOOK); `?looks=<JSON array, url-encoded or base64>` replaces the rows with
-// the given `{label, ...partial RidgeLook}` entries (inkKeep and reliefLight merge by key). `?w=480` sets the cell width, 16:9 unless `?h=` gives the height (`?w=375&h=812` is a phone).
+// `?preset=all|painterly|painterly-cel-2|painterly-cel-3|painterly-cel-4` (default all: one row each; painterly is DEFAULT_LOOK); `?looks=<JSON array, url-encoded or base64>` replaces the rows with
+// the given `{label, ...partial RidgeLook}` entries (inkKeep merges by key). `?w=480` sets the cell width, 16:9 unless `?h=` gives the height (`?w=375&h=812` is a phone).
 // The sky behind a cell is the app's own: `makePhysicalSky` + `paintSky` upscaled smoothly, with the real stars and the moon (`nightBodies`),
 // without the sun disc or clouds. Columns are the SKIES below (a sun elevation each, the stars and moon of the moment the sheet was opened), or:
 //   `?moments=2026-11-24T22:00Z,2026-12-09T20:00Z`  explicit UTC moments: the sun, moon and stars are those of the moment, the state follows the sun's elevation
@@ -12,7 +12,7 @@
 //               (`?hours=18,21,0,4` UTC), plus deep dusk (sun at -10 degrees) of the evening of the full moon
 //   `?labels=1` DEBUG: label each constellation chain in frame with its d3-celestial abbreviation (fetched from the source repository at run time; not shipped)
 //   `?lines=1`  constellation lines over the stars, as the Sky menu's hidden toggle does (night cells only)
-import { DEFAULT_LOOK, PHYSICAL_LOOK, createLighter } from '../../src/app/features/scene/ridge/lightCards';
+import { DEFAULT_LOOK, createLighter } from '../../src/app/features/scene/ridge/lightCards';
 import type { RidgeLook } from '../../src/app/features/scene/ridge/lightCards';
 import { parseIndex, parseManifest } from '../../src/app/features/scene/ridge/manifest';
 import { makePhysicalSky } from '../../src/app/features/scene/ridge/physicalSky';
@@ -28,12 +28,9 @@ import { moonPhase } from '../../src/sky/moon.js';
 import { MOMENT_IDS, momentFor } from '../../src/app/features/scene/ridge/skyMoment';
 
 
-type Override = Partial<Omit<RidgeLook, 'inkKeep' | 'reliefLight'>> & {
+type Override = Partial<Omit<RidgeLook, 'inkKeep'>> & {
   label: string;
-  /** The look the unnamed keys come from (DEFAULT_LOOK, the painterly cel look, if absent). */
-  base?: 'physical';
   inkKeep?: Partial<RidgeLook['inkKeep']>;
-  reliefLight?: Partial<RidgeLook['reliefLight']>;
 };
 
 interface Column {
@@ -58,26 +55,6 @@ const SKIES: Column[] = [
 
 /** The art directions, chosen by reasoning, not by eye: Self tunes them (values listed in harness/scene/README.md). */
 const PRESETS: Record<string, Override> = {
-  physical: { label: 'physical', base: 'physical' },
-  swiss: {
-    label: 'swiss',
-    base: 'physical',
-    reliefLight: { mix: 0.7, azimuthDeg: -45, elevationDeg: 40 },
-    contrastByDistance: 0.9,
-    hazeScale: 6,
-    hazeTint: [0, 0.05, 0.25],
-    nearWarm: 0.5,
-    inkScale: 0.6,
-  },
-  poster: {
-    label: 'poster',
-    base: 'physical',
-    reliefWeight: 0.15,
-    cardToneStep: 0.25,
-    cardGradient: 0.5,
-    inkKeep: { edge: 0.25, occlude: 0.9, crease: 1 },
-    hazeScale: 4,
-  },
   painterly: { label: 'painterly (default, cel 3)' },
   'painterly-cel-2': { label: 'painterly-cel-2', celBands: 2 },
   'painterly-cel-3': { label: 'painterly-cel-3', celBands: 3 },
@@ -85,15 +62,13 @@ const PRESETS: Record<string, Override> = {
 };
 
 const merge = (o: Override): { label: string; look: RidgeLook } => {
-  const { label, base: baseName, inkKeep, reliefLight, ...rest } = o;
-  const base = baseName === 'physical' ? PHYSICAL_LOOK : DEFAULT_LOOK;
+  const { label, inkKeep, ...rest } = o;
   return {
     label,
     look: {
-      ...base,
+      ...DEFAULT_LOOK,
       ...rest,
-      inkKeep: { ...base.inkKeep, ...inkKeep },
-      reliefLight: { ...base.reliefLight, ...reliefLight },
+      inkKeep: { ...DEFAULT_LOOK.inkKeep, ...inkKeep },
     },
   };
 };
@@ -187,7 +162,7 @@ const pinned = q.get('moments') || q.get('night');
 const rows = (q.get('looks')
   ? parseLooks(q.get('looks') as string)
   : preset && preset !== 'all'
-  ? [PRESETS[preset] ?? PRESETS.physical]
+  ? [PRESETS[preset] ?? PRESETS.painterly]
   : pinned
   ? [PRESETS.painterly] // a night set is read in the default look unless a preset or looks say otherwise
   : Object.values(PRESETS)

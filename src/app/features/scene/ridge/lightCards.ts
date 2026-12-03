@@ -40,22 +40,8 @@ export interface RidgeLook {
   sunCutoffDeg: number;
   /** Multiplies the optical depth of the aerial perspective: 1 is the sky's own extinction, 0 no haze. */
   hazeScale: number;
-  /** Multiplies the ambient irradiance the terrain is lit by. */
-  ambientScale: number;
-  /** 0 = no normal shading (the flat card tone, as a horizontal surface), 1 = shaded by the normals. */
-  reliefWeight: number;
-  /** The relief light: `mix` 0 is the sun, 1 a fixed light; `azimuthDeg` is clockwise of the view ray (-45 = upper left, behind the ridge), `elevationDeg` above the horizon. */
-  reliefLight: { mix: number; azimuthDeg: number; elevationDeg: number };
-  /** Added to the sky radiance used for the haze, rgb in units of that radiance's own luminance (so it holds at every sky): positive blue = cool far. */
-  hazeTint: readonly [number, number, number];
   /** Strength (0..1) of a warm tint on the near, fading out with the log-distance across the baked range. */
   nearWarm: number;
-  /** The relief's contrast about the pixel's flat tone scales by exp(c (1 - 2 d)), d the log-distance across the baked range: c > 0 near contrasty, far flat. */
-  contrastByDistance: number;
-  /** Value of each card multiplies by 1 + step (index - centre); the nearest card is index 0, so a positive step makes near darkest. */
-  cardToneStep: number;
-  /** Value ramp inside each card: 1 + g (y - 1/2), y the fraction down the card; positive lightens toward the foot. */
-  cardGradient: number;
   /** Multiplies each ink's darkening: 0 = no lines. */
   inkScale: number;
   /** Procedural albedo variation (a stand-in for land cover we do not bake): fbm in metres on the ground, so its screen frequency follows distance. 0 = none. */
@@ -66,59 +52,37 @@ export interface RidgeLook {
   celBands: number;
   /** Width of each band edge in n.s units (0 = hard). */
   celSoftness: number;
-  /** The level of each band, 0..1, darkest first (default: evenly from 0 to 1). Length `celBands`. */
-  celBandLevels?: readonly number[];
   /** The ambient is coarse too: surfaces facing the sky (the normal's up component past `celAmbientEdge`) keep it whole, the rest keep this fraction (1 = no step). */
   celAmbientAway: number;
   celAmbientEdge: number;
 }
 
-/** The first art pass's look: Lambert relief, no procedural variation, the sky's own haze, full ink. Kept for comparison in the look sheet. */
-export const PHYSICAL_LOOK: RidgeLook = {
+/** The default: painterly cel-3 (ground variation, cloud shadows, warm near, moderate haze, light ink). */
+export const DEFAULT_LOOK: RidgeLook = {
   occludeLogD: 0.35,
   creaseCos: 0.85,
   inkKeep: { edge: 0.45, occlude: 0.55, crease: 0.8 },
   sunCutoffDeg: -1,
-  hazeScale: 1,
-  ambientScale: 1,
-  reliefWeight: 1,
-  reliefLight: { mix: 0, azimuthDeg: -45, elevationDeg: 40 },
-  hazeTint: [0, 0, 0],
-  nearWarm: 0,
-  contrastByDistance: 0,
-  cardToneStep: 0,
-  cardGradient: 0,
-  inkScale: 1,
-  groundNoise: 0,
-  cloudShadows: 0,
-  celBands: 0,
-  celSoftness: 0,
-  celAmbientAway: 1,
-  celAmbientEdge: 0.7,
-};
-
-/** The default: painterly (ground variation, cloud shadows, warm near, moderate haze, light ink) with cel-shaded relief. */
-export const DEFAULT_LOOK: RidgeLook = {
-  ...PHYSICAL_LOOK,
+  hazeScale: 2,
+  nearWarm: 0.6,
+  inkScale: 0.4,
   groundNoise: 0.35,
   cloudShadows: 0.5,
-  nearWarm: 0.6,
-  hazeScale: 2,
-  inkScale: 0.4,
   celBands: 3,
   celSoftness: 0.05,
   celAmbientAway: 0.7,
+  celAmbientEdge: 0.7,
 };
 
 /** Most bands the shader's uniform holds. */
 export const CEL_MAX = 6;
 
-/** The level of each of `bands` cel bands, darkest first: `custom` where given, else evenly 0..1 (one band is fully lit). Padded to `CEL_MAX`. */
-export function celLevels(bands: number, custom?: readonly number[]): number[] {
+/** The level of each of `bands` cel bands, darkest first, evenly 0..1 (one band is fully lit). Padded to `CEL_MAX`. */
+export function celLevels(bands: number): number[] {
   const n = Math.min(CEL_MAX, Math.max(1, Math.round(bands)));
   return Array.from({ length: CEL_MAX }, (_, i) => {
     const k = Math.min(i, n - 1);
-    return custom?.[k] ?? (n === 1 ? 1 : k / (n - 1));
+    return n === 1 ? 1 : k / (n - 1);
   });
 }
 
@@ -131,9 +95,9 @@ const smooth = (a: number, b: number, v: number): number => {
  * The cel ramp: the light of a surface whose normal makes `ndl` with the sun, in `bands` flat bands, edges at i / bands (i = 1..bands-1), each
  * edge `softness` wide. The lowest band holds the unlit side too (its level is what ambient light alone leaves). The shader writes the same.
  */
-export function celShade(ndl: number, bands: number, softness: number, levels?: readonly number[]): number {
+export function celShade(ndl: number, bands: number, softness: number): number {
   const n = Math.min(CEL_MAX, Math.max(1, Math.round(bands)));
-  const lv = celLevels(n, levels);
+  const lv = celLevels(n);
   let out = lv[0];
   for (let i = 1; i < n; i += 1) {
     const e = i / n;
@@ -202,7 +166,7 @@ export interface KeyLight {
 }
 
 export function keyLight(sky: PhysicalSky, look: RidgeLook = DEFAULT_LOOK): KeyLight {
-  const ambient = scale3(sky.atm.irradiance.ambient, look.ambientScale);
+  const ambient = sky.atm.irradiance.ambient;
   const glow = [0, 0, 0];
   airglow(0.6, glow);
   const base = add3(ambient, scale3([glow[0], glow[1], glow[2]], Math.PI));
@@ -216,7 +180,7 @@ export function keyLight(sky: PhysicalSky, look: RidgeLook = DEFAULT_LOOK): KeyL
       azimuth: m.azimuth,
       elevation: m.elevation,
       direct: [trans[0] * fade, trans[1] * fade, trans[2] * fade],
-      ambient: add3(base, scale3(scale3(m.atm.irradiance.ambient, look.ambientScale), m.ratio)),
+      ambient: add3(base, scale3(m.atm.irradiance.ambient, m.ratio)),
     };
   }
   sky.atm.transmittanceToSpace(Math.max(Math.sin(sky.sun.elevation * RAD), 0), trans);
@@ -309,11 +273,7 @@ uniform float uCm[${KNOTS}];
 uniform vec2 uInkGeometry; // occludeLogD, creaseCos
 uniform vec3 uInkKeep; // edge, occlude, crease
 uniform float uInkScale;
-uniform vec2 uRelief; // weight, mix toward the fixed light
-uniform vec3 uFixedLight; // in the column frame
-uniform vec3 uHazeTint;
-uniform vec2 uDist; // nearWarm, contrastByDistance
-uniform vec2 uCard; // value of this card, gradient
+uniform float uNearWarm;
 uniform vec2 uGround; // groundNoise, cloudShadows
 uniform vec4 uCel; // bands (0 = Lambert), softness, ambientAway, ambientEdge
 uniform float uBandLevels[${CEL_MAX}];
@@ -321,7 +281,6 @@ out vec4 outColor;
 
 const float PI = 3.14159265358979;
 const vec3 NEAR_WARM = vec3(1.0, 0.82, 0.62);
-const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const float WALL_RT2 = ${glsl(WALL_RT2)};
 ${[0, 1, 2]
   .map((i) => `const vec3 IN_R${i} = vec3(${ACES_IN[i].map(glsl).join(', ')});`)
@@ -438,7 +397,6 @@ void main() {
 
   int col = ((uCol0 + p.x) % uRingW + uRingW) % uRingW;
   vec3 s = texelFetch(uSun, ivec2(col, 0), 0).xyz;
-  if (uRelief.y > 0.0) s = normalize(mix(s, uFixedLight, uRelief.y));
   float dist = exp(g.logD);
   // The ground's noise is a function of the ground point, dist x (sin psi, cos psi) for the column's absolute azimuth psi, so it is periodic over the wrap.
   float psi = (float(col) + 0.5) / float(uRingW) * 2.0 * PI;
@@ -447,21 +405,14 @@ void main() {
   if (uGround.x > 0.0) albedo *= max(1.0 + uGround.x * (2.0 * fbm(world / 250.0) - 1.0), 0.0);
   float cloud = uGround.y > 0.0 ? 1.0 - uGround.y * smoothstep(0.5, 0.72, fbm(world / 4000.0 + 17.0)) : 1.0;
   float lit = uCel.x > 0.5 ? cel(dot(g.n, s)) : max(dot(g.n, s), 0.0);
-  float ndl = mix(max(s.z, 0.0), lit, uRelief.x);
   float ambStep = uCel.x > 0.5 ? mix(uCel.z, 1.0, smoothstep(uCel.w - uCel.y * 0.5, uCel.w + uCel.y * 0.5 + 1e-4, g.n.z)) : 1.0;
-  vec3 radiance = albedo * (uTSun * ndl * cloud + uAmbient * mix(1.0, ambStep, uRelief.x)) / PI;
+  vec3 radiance = albedo * (uTSun * lit * cloud + uAmbient * ambStep) / PI;
   float dn = clamp((g.logD - uLogD.x) / uLogD.y, 0.0, 1.0);
-  if (uDist.y != 0.0) {
-    vec3 flatTone = albedo * (uTSun * max(s.z, 0.0) * cloud + uAmbient) / PI;
-    radiance = flatTone + (radiance - flatTone) * exp(uDist.y * (1.0 - 2.0 * dn));
-  }
-  radiance *= mix(vec3(1.0), NEAR_WARM, uDist.x * (1.0 - dn));
+  radiance *= mix(vec3(1.0), NEAR_WARM, uNearWarm * (1.0 - dn));
   vec3 T = exp(-uExt * (dist / 1000.0));
   vec2 uv = vec2((float(col) + 0.5) / float(uRingW), (float(uTop + p.y) + 0.5) / uPlaneH);
   vec3 haze = skyAt(uv);
-  haze += uHazeTint * dot(haze, LUMA);
   radiance = radiance * T + haze * (1.0 - T);
-  radiance *= max(uCard.x * (1.0 + uCard.y * ((float(p.y) + 0.5) / float(uSize.y) - 0.5)), 0.0);
 
   float keep = 1.0;
   ivec2 dirs[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
@@ -613,19 +564,10 @@ export function createLighter(
     gl.uniform2f(u('uInkGeometry'), look.occludeLogD, look.creaseCos);
     gl.uniform3f(u('uInkKeep'), look.inkKeep.edge, look.inkKeep.occlude, look.inkKeep.crease);
     gl.uniform1f(u('uInkScale'), look.inkScale);
-    gl.uniform2f(u('uRelief'), look.reliefWeight, look.reliefLight.mix);
-    const fl = look.reliefLight;
-    gl.uniform3f(
-      u('uFixedLight'),
-      Math.cos(fl.elevationDeg * RAD) * Math.cos(fl.azimuthDeg * RAD),
-      Math.cos(fl.elevationDeg * RAD) * Math.sin(fl.azimuthDeg * RAD),
-      Math.sin(fl.elevationDeg * RAD)
-    );
-    gl.uniform3f(u('uHazeTint'), ...look.hazeTint);
-    gl.uniform2f(u('uDist'), look.nearWarm, look.contrastByDistance);
+    gl.uniform1f(u('uNearWarm'), look.nearWarm);
     gl.uniform2f(u('uGround'), look.groundNoise, look.cloudShadows);
     gl.uniform4f(u('uCel'), look.celBands, look.celSoftness, look.celAmbientAway, look.celAmbientEdge);
-    gl.uniform1fv(u('uBandLevels'), celLevels(look.celBands, look.celBandLevels));
+    gl.uniform1fv(u('uBandLevels'), celLevels(look.celBands));
     gl.uniform2i(u('uSkySize'), SKY_LUT.w, SKY_LUT.h);
     floatTexture(gl, 2, lit.ringW, 1, sunColumns(view, lit.key));
     floatTexture(gl, 3, SKY_LUT.w, SKY_LUT.h, skyLut(sky, view, SKY_LUT.w, SKY_LUT.h));
@@ -647,11 +589,6 @@ export function createLighter(
         gl.uniform2i(u('uSize'), colour.width, colour.height);
         gl.uniform1i(u('uTop'), entry.top);
         gl.uniform1i(u('uCol0'), tile * view.tileW - view.apron);
-        gl.uniform2f(
-          u('uCard'),
-          1 + look.cardToneStep * (card - (manifest.cards.length - 1) / 2),
-          look.cardGradient
-        );
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLES, 0, 3);

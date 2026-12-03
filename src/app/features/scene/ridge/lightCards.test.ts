@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decodeNormal,
   DEFAULT_LOOK,
-  PHYSICAL_LOOK,
   celShade,
   celLevels,
   FRAGMENT,
@@ -276,33 +275,22 @@ describe('the look reaches the shader', () => {
     expect(u.uInkKeep[0]).toBe(1);
   });
 
-  it('carries the art-pass axes: relief, fixed light, tint, tone, ink scale, noise', () => {
+  it('carries the art-pass axes: near warm, ink scale, ground noise, cloud shadows', () => {
     const u = run({
-      reliefWeight: 0.15,
-      reliefLight: { mix: 1, azimuthDeg: 0, elevationDeg: 90 },
-      hazeTint: [0, 0.1, 0.3],
       nearWarm: 0.5,
-      contrastByDistance: 1.5,
-      cardToneStep: 0.2,
-      cardGradient: 0.3,
       inkScale: 0,
       groundNoise: 0.4,
       cloudShadows: 0.6,
     });
-    expect(u.uRelief).toEqual([0.15, 1]);
-    expect(u.uFixedLight[2]).toBeCloseTo(1, 12); // a light straight up
-    expect(u.uHazeTint).toEqual([0, 0.1, 0.3]);
-    expect(u.uDist).toEqual([0.5, 1.5]);
-    expect(u.uCard).toEqual([1, 0.3]); // a single card sits at the centre of the tone steps
+    expect(u.uNearWarm).toEqual([0.5]);
     expect(u.uInkScale).toEqual([0]);
     expect(u.uGround).toEqual([0.4, 0.6]);
   });
 
-  it('scales the haze optical depth and the ambient light, and moves the sun cut-off', () => {
+  it('scales the haze optical depth and moves the sun cut-off', () => {
     const base = run();
-    const look = run({ hazeScale: 2 * DEFAULT_LOOK.hazeScale, ambientScale: 0.5 });
+    const look = run({ hazeScale: 2 * DEFAULT_LOOK.hazeScale });
     look.uExt.forEach((e, k) => expect(e).toBeCloseTo(2 * base.uExt[k], 12));
-    expect(look.uAmbient[2]).toBeCloseTo(0.15, 6); // plus the airglow's ambient
     expect(
       lightingOf(manifest, sky30(), { ...DEFAULT_LOOK, sunCutoffDeg: 45 }).key.direct
     ).toEqual([0, 0, 0]);
@@ -368,13 +356,13 @@ describe('night key light', () => {
 });
 
 describe('cel shading', () => {
-  const sweep = (bands: number, softness: number, levels?: number[]) => {
+  const sweep = (bands: number, softness: number) => {
     const out = new Set<number>();
     for (let i = -20; i <= 100; i += 1) {
       const x = i / 100;
       // away from the band edges (i / bands), where a softened edge is between two levels
       if (Array.from({ length: bands }, (_, k) => k / bands).some((e) => e > 0 && Math.abs(x - e) <= softness / 2 + 1e-9)) continue;
-      out.add(Math.round(celShade(x, bands, softness, levels) * 1e9));
+      out.add(Math.round(celShade(x, bands, softness) * 1e9));
     }
     return out;
   };
@@ -395,14 +383,9 @@ describe('cel shading', () => {
     expect(celShade(-0.5, 3, 0)).toBe(0);
     expect(celShade(1, 3, 0)).toBe(1);
   });
-  it('takes the band levels it is given', () => {
-    expect(celLevels(3, [0.2, 0.5, 0.9]).slice(0, 3)).toEqual([0.2, 0.5, 0.9]);
-    expect(celShade(0.9, 3, 0, [0.2, 0.5, 0.9])).toBe(0.9);
-    expect(celShade(-1, 3, 0, [0.2, 0.5, 0.9])).toBe(0.2);
-  });
-  it('is on in the default look and off in the physical one; the shader carries the ramp', () => {
-    expect(DEFAULT_LOOK.celBands).toBeGreaterThan(0);
-    expect(PHYSICAL_LOOK.celBands).toBe(0);
+  it('computes evenly spaced levels and uses cel3 in the default look; the shader carries the ramp', () => {
+    expect(celLevels(3).slice(0, 3)).toEqual([0, 0.5, 1]);
+    expect(DEFAULT_LOOK.celBands).toBe(3);
     expect(FRAGMENT).toContain('float cel(float x)');
     expect(FRAGMENT).toContain('uBandLevels[6]');
   });

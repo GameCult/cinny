@@ -27,20 +27,17 @@ clamped to the place's range as the app does (phi 0: `camera.r_max_forward_m`, a
 
     npx vite --port 5199          # from the repo root; the app's vite config serves the page and public/
     http://localhost:5199/harness/scene/ridgeSheet.html                # four presets x six skies
-    ...ridgeSheet.html?preset=swiss                                    # one preset (physical|swiss|poster|painterly)
+    ...ridgeSheet.html?preset=painterly                                # one preset (painterly|painterly-cel-2|painterly-cel-3|painterly-cel-4)
     ...ridgeSheet.html?looks=%5B%7B%22label%22%3A%22no-ink%22%2C%22inkScale%22%3A0%7D%2C%7B%22label%22%3A%22hazy%22%2C%22hazeScale%22%3A8%7D%5D
     ...?w=640                                                          # cell width
 
-`looks=` is a url-encoded or base64 JSON array of `{label, ...partial RidgeLook}` and replaces the preset rows (`inkKeep` and `reliefLight` merge by key).
+`looks=` is a url-encoded or base64 JSON array of `{label, ...partial RidgeLook}` and replaces the preset rows (`inkKeep` merges by key).
 A cell costs one WebGL2 context and a card decode, so the full sheet takes tens of seconds (much longer in a background tab).
 
-Presets (`PRESETS` in `ridgeSheet.ts`; swiss and poster take every key not named from `PHYSICAL_LOOK`, the rest from `DEFAULT_LOOK`, the painterly cel look), chosen by reasoning, not by eye, for Self to tune:
+Presets (`PRESETS` in `ridgeSheet.ts`; every key not named comes from `DEFAULT_LOOK`, the painterly cel-3 look), chosen by reasoning, not by eye, for Self to tune:
 
 | preset | values |
 | --- | --- |
-| physical | PHYSICAL_LOOK (Lambert, no noise, sky haze, full ink) |
-| swiss | reliefLight {mix 0.7, azimuthDeg -45, elevationDeg 40}, contrastByDistance 0.9, hazeScale 6, hazeTint [0, 0.05, 0.25], nearWarm 0.5, inkScale 0.6 |
-| poster | reliefWeight 0.15, cardToneStep 0.25, cardGradient 0.5, inkKeep {edge 0.25, occlude 0.9, crease 1}, hazeScale 4 |
 | painterly | DEFAULT_LOOK: groundNoise 0.35, cloudShadows 0.5, nearWarm 0.6, hazeScale 2, inkScale 0.4, celBands 3, celSoftness 0.05, celAmbientAway 0.7 |
 | painterly-cel-2 / -3 / -4 | painterly with celBands 2 / 3 / 4 |
 

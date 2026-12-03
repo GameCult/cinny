@@ -1,7 +1,7 @@
 // What the ridge scene is told for a sky choice. The choice is not a sky: `momentFor` (ridge/skyMoment.ts) decides the instant it draws,
 // the sun at that instant is what the physical sky is lit from, and its band (`skyBand`) picks the display's luminance budget (ridge/toneMap.ts).
-import type { SkyColours } from './ridge/skyColour';
 import { makePhysicalSky } from './ridge/physicalSky';
+import type { SkyColours } from './ridge/physicalSky';
 import { momentFor, momentKey, skyBand } from './ridge/skyMoment';
 import type { FixedSkyState, SkyChoice } from './ridge/skyMoment';
 import { sunAt } from './ridge/sunAt';

@@ -2,9 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRidgeScene, RESIDENCY_MS } from './Ridge';
-import { valueNoise, hash2 } from './noise';
-import { FrameSampler, frameStats, SLOW_P95_MS, WARMUP_FRAMES, WINDOW_MS } from './probe';
-import type { SkyColours } from './skyColour';
+import { hash2 } from './noise';
+import type { SkyColours } from './physicalSky';
 import { nightBodies } from './nightBodies';
 import { sunAt } from './sunAt';
 import { makePhysicalSky, paintSky as paintPhysicalSky } from './physicalSky';
@@ -31,69 +30,12 @@ const posed = (m: Parameters<typeof cardPose>[0], card: number, t: number, w: Pa
 
 describe('noise', () => {
   it('is deterministic and in [0, 1)', () => {
-    expect(hash2(3, 5)).toBe(hash2(3, 5));
     for (let i = 0; i < 200; i += 1) {
-      const v = valueNoise(i * 0.37 - 20, 2);
+      const v = hash2(i, 2);
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
-      expect(valueNoise(i * 0.37 - 20, 2)).toBe(v);
+      expect(hash2(i, 2)).toBe(v);
     }
-  });
-
-  it('different rows are different profiles', () => {
-    expect(valueNoise(1.5, 0)).not.toBeCloseTo(valueNoise(1.5, 1), 3);
-  });
-});
-
-describe('frame sampler', () => {
-  const feed = (s: FrameSampler, dt: number, frames: number, from = 0) => {
-    let t = from;
-    let done = false;
-    for (let i = 0; i < frames && !done; i += 1) {
-      t += dt;
-      done = s.push(t);
-    }
-    return done;
-  };
-
-  it('median and p95 of known intervals', () => {
-    const v = Array.from({ length: 100 }, (_, i) => (i < 90 ? 16 : 50));
-    expect(frameStats(v)).toEqual({ n: 100, medianMs: 16, p95Ms: 50 });
-    expect(frameStats([])).toEqual({ n: 0, medianMs: 0, p95Ms: 0 });
-  });
-
-  it('does not complete before 2 s of measured frames, and ignores the warm-up', () => {
-    const s = new FrameSampler();
-    expect(feed(s, 16, 100)).toBe(false); // 1.6 s
-    expect(feed(s, 16, 40, 1600)).toBe(true);
-    expect(s.stats().n).toBeLessThan(100 + 40 - WARMUP_FRAMES + 1);
-  });
-
-  it('a smooth 60 Hz run is not slow; a run of 40 ms frames is', () => {
-    const good = new FrameSampler();
-    feed(good, 16.7, 400);
-    expect(good.slow()).toBe(false);
-    const bad = new FrameSampler();
-    feed(bad, 100, 400); // ~100 ms frames, the PR #13 readout
-    expect(bad.stats().p95Ms).toBeGreaterThan(SLOW_P95_MS);
-    expect(bad.slow()).toBe(true);
-  });
-
-  it('a long warm-up frame does not poison the window', () => {
-    const s = new FrameSampler();
-    let t = 0;
-    s.push(t);
-    for (let i = 0; i < WARMUP_FRAMES; i += 1) s.push((t += 300)); // setup, upload, JIT
-    feed(s, 16.7, 200, t);
-    expect(s.slow()).toBe(false);
-    expect(WINDOW_MS).toBe(2000);
-  });
-
-  it('reset forgets a hidden-tab gap', () => {
-    const s = new FrameSampler();
-    feed(s, 16, 20);
-    s.reset();
-    expect(s.stats().n).toBe(0);
   });
 });
 
@@ -242,7 +184,6 @@ function ctx() {
 let rafQueue: Array<(t: number) => void>;
 let motion: { matches: boolean; addEventListener: any; removeEventListener: any };
 let doc: any;
-let search: string;
 
 beforeEach(() => {
   rafQueue = [];
@@ -253,7 +194,6 @@ beforeEach(() => {
   arcs.length = 0;
   twinks.length = 0;
   onPaint = undefined;
-  search = '';
   motion = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
   doc = Object.assign(new EventTarget(), {
     visibilityState: 'visible',
@@ -268,11 +208,6 @@ beforeEach(() => {
       innerHeight: 800,
       matchMedia: () => motion,
       clearTimeout,
-      location: {
-        get search() {
-          return search;
-        },
-      },
       setTimeout,
     })
   );
@@ -334,53 +269,11 @@ describe('createRidgeScene', () => {
     s.dispose();
   });
 
-  it('a smooth run draws nothing more and ends its rAF loop', () => {
-    const { canvas } = host();
-    const s = createRidgeScene({ canvas, tier: 'full', sky: DAY })!;
-    const before = draws.length;
-    runFrames(16.7, 400);
-    expect(draws.length).toBe(before);
-    expect(rafQueue).toHaveLength(0); // no per-frame work left
-    s.dispose();
-  });
-
-  it('p95 over 33 ms across 2 s settles to a still and reports it', () => {
-    const { canvas } = host();
-    const onProbe = vi.fn();
-    const s = createRidgeScene({ canvas, tier: 'full', onProbe, sky: DAY })!;
-    runFrames(100, 100);
-    expect(onProbe).toHaveBeenLastCalledWith(expect.objectContaining({ still: true }));
-    expect(rafQueue).toHaveLength(0);
-    s.dispose();
-  });
-
   it("'still' tier never starts a loop", () => {
     const { parent, canvas } = host();
     createRidgeScene({ canvas, tier: 'still' });
     expect(parent.children).toEqual([canvas]);
     expect(rafQueue).toHaveLength(0);
-  });
-
-  it('?probe=1 keeps the rAF loop alive and shows median and p95', () => {
-    search = '?probe=1';
-    const { parent, canvas } = host();
-    const s = createRidgeScene({ canvas, tier: 'full', sky: DAY, debug: true })!;
-    const readout = parent.children[parent.children.length - 1];
-    runFrames(16.7, 300);
-    expect(rafQueue.length).toBe(1); // still sampling
-    expect(readout.textContent).toMatch(/median 16\.\d ms · p95 1[67]\.\d ms/);
-    s.dispose();
-    expect(parent.children.some((c: any) => c === readout)).toBe(false);
-  });
-
-  it('?probe=1 does nothing where the overlays are not allowed: no readout, the loop ends', () => {
-    search = '?probe=1';
-    const { parent, canvas } = host();
-    const s = createRidgeScene({ canvas, tier: 'full', sky: DAY })!;
-    expect(parent.children).toEqual([canvas]);
-    runFrames(16.7, 300);
-    expect(rafQueue.length).toBe(0);
-    s.dispose();
   });
 
   it('a scene started at zero size paints nothing, then builds on the first non-zero resize', async () => {
@@ -525,16 +418,6 @@ describe('the starfield in the scene', () => {
     doc.dispatchEvent(new Event('visibilitychange'));
     runFrames(16.7, 30, t);
     expect(draws.length).toBeGreaterThan(hidden);
-    s.dispose();
-  });
-
-  it('flattening to a still (slow frames) drops the overlay and leaves every star baked into the sky', () => {
-    const { parent, canvas } = host();
-    const s = createRidgeScene({ canvas, tier: 'full', sky: night })!;
-    runFrames(100, 100);
-    expect(parent.children).toEqual([canvas]);
-    expect(count('star')).toBe(NPLATE + N); // the plate's, then the still's own in the host canvas
-    expect(rafQueue).toHaveLength(0);
     s.dispose();
   });
 

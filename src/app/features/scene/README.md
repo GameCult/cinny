@@ -2,7 +2,7 @@
 
 The ridge scene (`ridge/`): no per-frame WebGL (the baked cards are lit once per scene build, in a WebGL2 context that is released after). `startBackgroundScene` runs it; the tier flag still defaults to `off`, and null still means "keep the CSS ground".
 
-- `ridge/Ridge.ts` `createRidgeScene({ canvas, tier, probe?, onProbe?, sky?, backdrop? })` returns `{ dispose }` or
+- `ridge/Ridge.ts` `createRidgeScene({ canvas, tier, sky?, backdrop? })` returns `{ dispose }` or
   null (tier `off`, no 2D context). It paints the sky (`ridge/physicalSky.ts`, from the `SkyColours` the host passes) into a sky plate (`ridge/skyTurn.ts`): one element over the host
   canvas, the viewport's width plus its slack of sky each side (20 degrees, more as the turn speeds up: the margin of the speed in force over a tick and 2 s of lateness, and 14 degrees of travel), centred on the heading `heading.ts` owns, holding the sky with the real stars, the moon and the lines baked into it and a
   twinkle canvas for the swinging stars (`ridge/stars.ts`) over it. The sky is at infinity, so one animation slides the plate by the heading's turn at the cards' px per degree, on the
@@ -14,11 +14,6 @@ The ridge scene (`ridge/`): no per-frame WebGL (the baked cards are lit once per
   (`index.ts`).
 - Paused when the tab is hidden; under `prefers-reduced-motion` the rain is paused and the stars stay at base brightness.
   `tier: 'still'` paints the sky (facing the heading its pose froze at) and stars into the host canvas and adds no plate, no rain and no loop.
-- Cadence guard: for the first 2 s after start (after 5 warm-up frames) rAF intervals are sampled; if their p95 is over
-  33 ms the scene settles to a still image (`ridge/probe.ts`) and stops. `?probe=1` (or `probe: true`) keeps sampling
-  and shows `n / median / p95` in a corner readout.
-- `ridge/skyColour.ts` `skyColours()` is the fallback three-stop palette (top, mid, horizon) a scene gets with no `sky` option; the host
-  passes `ridgeSkyFor` (skyForState.ts) instead.
 - Ridge cards: `ridge/manifest.ts` `loadManifest` reads `${BASE_URL}public/ridge/index.json` (`skyPlace.ts` `resolvePlaceId` picks the entry: the viewer's choice if the index lists it, else config `backgroundScene.place` if listed, else
   the index default), then the place's `manifest.json` (schema 3, written by `scripts/ridge-bake/export.py`; it is the one JSON
   the backdrop reads): the whole 360 degree ring, K G-buffer cards nearest first, each cut into azimuth tiles (32 of 11.25 degrees) of a colour WebP (albedo,
@@ -42,7 +37,7 @@ The ridge scene (`ridge/`): no per-frame WebGL (the baked cards are lit once per
   anywhere (404, a manifest that is not schema 3, no tile that will decode, no WebGL2, a lighting pass that throws) is the sky-only scene on `FALLBACK_VIEW`,
   told to the host by the live scene alone, through `onPlanesFail` when the live scene has no cards and `onPlanesOk` when a later one has them (never from a stale
   or disposed build); it is never `onCompileFail`. `vite.config.js` copies `public/ridge` into `dist/public/`.
-- `harness/scene/bundle.cjs <out>` builds a standalone page (`?tier=`, `?probe=1`).
+- `harness/scene/bundle.cjs <out>` builds a standalone page (`?tier=`).
 
 ## Ridge scene: Vienna and the weather
 
@@ -59,8 +54,7 @@ today's at the place (Night tonight's: the solar midnight nearest, before the da
 `place.tz`, the IANA zone the baker writes into the manifest (`scripts/ridge-bake/places.json`); the viewer's own zone decides nothing. Auto and the
 named moments draw today's weather; a free moment draws a clear sky.
 
-`skyState.ts` holds the stores (choice, place, constellation lines) and tells listeners; the choice persists in `ratatoskr.skyChoice`. The key
-of the old four-state menu is read once by `skyState.ts` (Day became Noon) and removed. `skyPlace.ts` is the one writer of the place: a scene start loads the manifest of the place `resolvePlaceId` names, the viewer's pick (`placeState.ts`, localStorage `ratatoskr.skyPlace`, per viewer) before the config's place before the index default (nothing else fetches it, so a page with no scene fetches nothing) and the build
+`skyState.ts` holds the stores (choice, place, constellation lines) and tells listeners; the choice persists in `ratatoskr.skyChoice`. `skyPlace.ts` is the one writer of the place: a scene start loads the manifest of the place `resolvePlaceId` names, the viewer's pick (`placeState.ts`, localStorage `ratatoskr.skyPlace`, per viewer) before the config's place before the index default (nothing else fetches it, so a page with no scene fetches nothing) and the build
 settles what it draws, the manifest's place when the cards load, `FALLBACK_VIEW`'s when they do not (a failed manifest, no tile that will decode), so the sky, the weather, the ink and the Auto
 timer read the place that is drawn. Until a scene has settled it no sky is drawn for ink and the theme's own ink stands. The one timer (Auto, a named moment) tells listeners when the band
 changes or a named moment's place-local day rolls over.
