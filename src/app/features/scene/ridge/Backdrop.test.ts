@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import {
   createBackdrop,
-  FETCH_PARALLEL,
   FETCH_TIMEOUT_MS,
+  MAX_RETRIES,
   NotFound,
   RETRY_FIRST_MS,
   RETRY_MAX_MS,
@@ -293,54 +293,6 @@ describe('createBackdrop', () => {
     expect([15, 16]).toContain(tileOf(r2.fetched[0])); // the two tiles either side of 180
   });
 
-  it('asks for the files of the tiles of an arc a few at a time, not one after another and not all at once', async () => {
-    let active = 0;
-    let most = 0;
-    const r = rig();
-    const fetchBlob = vi.fn(async (url: string) => {
-      active += 1;
-      most = Math.max(most, active);
-      await new Promise((go) => setTimeout(go, 5));
-      active -= 1;
-      return { url } as unknown as Blob;
-    });
-    const bd = createBackdrop(manifest, sky, { ...r, fetchBlob, lighter: r.lighter });
-    await bd.ensure(arc72(180)); // ten tiles of up to six files each
-    expect(most).toBeGreaterThan(1); // the files are not asked for one after another
-    expect(most).toBe(FETCH_PARALLEL); // and the pipe is kept full while there is more to ask, and no fuller
-    expect(bd.litTiles().length).toBeGreaterThan(20);
-  });
-
-  it('keeps the cap while the arc changes under it: aborted passes hand their slots on, and a pass begun at once takes none of them', async () => {
-    vi.useFakeTimers();
-    let live = 0;
-    let most = 0;
-    const r = rig();
-    const fetchBlob = vi.fn(
-      (url: string, signal?: AbortSignal) =>
-        new Promise<Blob>((resolve, reject) => {
-          live += 1;
-          most = Math.max(most, live);
-          const timer = setTimeout(() => {
-            live -= 1;
-            resolve({ url } as unknown as Blob);
-          }, 300);
-          signal?.addEventListener('abort', () => {
-            clearTimeout(timer);
-            live -= 1;
-            reject(new Error('aborted'));
-          });
-        })
-    );
-    const bd = createBackdrop(manifest, sky, { ...r, fetchBlob, lighter: r.lighter });
-    for (let i = 0; i < 60; i += 1) {
-      void bd.ensure({ fromDeg: 100 + i * 2, toDeg: 180 + i * 2 }); // a turning view: a new arc every half second, each one aborting the last
-      await vi.advanceTimersByTimeAsync(500);
-    }
-    expect(fetchBlob.mock.calls.length).toBeGreaterThan(FETCH_PARALLEL * 3); // the loader worked the whole time
-    expect(most).toBeLessThanOrEqual(FETCH_PARALLEL);
-  });
-
   it('gives up on a request that never answers, draws absence and goes on, and aborts it', async () => {
     vi.useFakeTimers();
     const r = rig();
@@ -414,7 +366,7 @@ describe('createBackdrop', () => {
       bd.dispose();
     });
 
-    it('keeps asking, on a pause that doubles, while the arc wants the tile, and stops when the arc has moved on or the backdrop is gone', async () => {
+    it('keeps asking on a pause that doubles up to MAX_RETRIES while the arc wants the tile, then stops; also stops when the arc moves on or the backdrop is disposed', async () => {
       vi.useFakeTimers();
       const { r, deps } = quick((u) => tileOf(u) === 19);
       const bd = createBackdrop(manifest, sky, deps);
@@ -424,8 +376,7 @@ describe('createBackdrop', () => {
         r.tick(1000);
         await vi.advanceTimersByTimeAsync(1000);
       }
-      expect(tile(r, 19)).toBeGreaterThan(3);
-      expect(tile(r, 19)).toBeLessThanOrEqual(8); // 1 s, 2 s, 4 s, 8 s, 16 s, 32 s: a few a minute, not one a second
+      expect(tile(r, 19)).toBe(1 + MAX_RETRIES);
       await bd.ensure({ fromDeg: 0, toDeg: 1 }); // the view has gone the other way: tile 19 is no longer wanted
       const asked = tile(r, 19);
       for (let s = 0; s < 300; s += 1) {

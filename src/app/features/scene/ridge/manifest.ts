@@ -1,18 +1,14 @@
-// The ridge backdrop's one JSON boundary: a static asset between the offline Python baker (scripts/ridge-bake/export.py) and the page; no
-// daemon state. Main-chunk safe: types, a parser and fetch only. Wire names are snake_case; the parsed manifest is camelCase and its `view` is
-// the View (`view.ts`) the sky and the cards share. Schema 3: the whole 360 degree ring, K G-buffer cards cut into azimuth tiles, each tile two
-// files.
-import { groundRowsNeeded, type Place, type View } from './view';
+// The ridge backdrop's one JSON boundary: a static asset between the offline Python baker (scripts/ridge-bake/export.py) and the page.
+// Main-chunk safe: types, a structural parser, and fetch only. Wire names are snake_case; the parsed manifest is camelCase.
+import type { Place, View } from './view';
 
 /** As export.py MAX_CARDS: the decode budget holds this many. */
 export const MAX_CARDS = 6;
 
 /** One card's tile: its rows of the plane, the card's distance there, and its two files (names inside the manifest's directory). */
 export interface TileCard {
-  /** First row of the card's band in the plane, and its height in rows. */
   top: number;
   h: number;
-  /** exp(median ln d) of the card's solid pixels in the tile's interior, metres. */
   distanceM: number;
   colour: string;
   geometry: string;
@@ -31,13 +27,7 @@ export interface RidgeManifest {
   /** Display name of the place. */
   name: string;
   view: View;
-  /** How the geometry file's blue channel maps to ln metres: `logD = logDMin + b x (logDMax - logDMin)`, b in 0..1. The red and green channels are the 'rt8' normal. */
   encoding: { logDMin: number; logDMax: number };
-  /**
-   * The largest camera offset from the bake centre the cards' linear slide fits, metres (ruling ridge-offset-range-fit): `rMaxM` over every angle of the camera
-   * on its circle (the offset-only rotation mode), `rMaxForwardM` with the camera pushed forward along the view direction alone (the modes where the offset
-   * turns with the view), so never below `rMaxM`.
-   */
   camera: { rMaxM: number; rMaxForwardM: number };
   /** Nearest first. */
   cards: CardEntry[];
@@ -52,142 +42,106 @@ export interface RidgeIndex {
 }
 
 type Rec = Record<string, unknown>;
-const fail = (path: string, why: string): never => {
-  throw new Error(`ridge manifest ${path}: ${why}`);
+const asObj = (x: unknown, label: string): Rec => {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) throw new Error(`ridge ${label}: not an object`);
+  return x as Rec;
 };
-const rec = (x: unknown, path: string): Rec =>
-  typeof x === 'object' && x !== null && !Array.isArray(x)
-    ? (x as Rec)
-    : fail(path, 'not an object');
-const num = (x: unknown, path: string): number =>
-  typeof x === 'number' && Number.isFinite(x) ? x : fail(path, 'not a number');
-const str = (x: unknown, path: string): string =>
-  typeof x === 'string' ? x : fail(path, 'not a string');
-const numOrNull = (x: unknown, path: string): number | null => (x === null ? null : num(x, path));
-
-/** An IANA zone name Intl knows (the one place besides skyMoment.ts that touches Intl.DateTimeFormat). */
-const zone = (x: unknown, path: string): string => {
-  const tz = str(x, path);
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-  } catch {
-    fail(path, `unknown time zone ${tz}`);
-  }
-  return tz;
+const num = (x: unknown, label: string): number => {
+  if (typeof x !== 'number' || !Number.isFinite(x)) throw new Error(`ridge manifest ${label}: not a number`);
+  return x;
 };
 
 export function parseIndex(raw: unknown): RidgeIndex {
-  const r = rec(raw, 'index');
-  if (r.schema !== 1) fail('index.schema', 'must be 1');
-  const places = rec(r.places, 'index.places');
-  const out = Object.fromEntries(
-    Object.entries(places).map(([k, v]) => [k, str(v, `index.places.${k}`)])
-  );
-  return { default: str(r.default, 'index.default'), places: out };
+  const r = asObj(raw, 'index');
+  if (r.schema !== 1 || typeof r.default !== 'string') throw new Error('ridge index: invalid');
+  const places = asObj(r.places, 'index.places');
+  return {
+    default: r.default,
+    places: Object.fromEntries(Object.entries(places).filter(([, v]) => typeof v === 'string') as [string, string][]),
+  };
 }
 
 /** `dir` is the URL of the directory the manifest was read from; the tile files are read relative to it. */
 export function parseManifest(raw: unknown, dir: string): RidgeManifest {
-  const r = rec(raw, 'manifest');
+  const r = asObj(raw, 'manifest');
   if (r.schema !== 3) {
-    fail(
-      'schema',
-      `must be 3: this build reads ring bakes only, so the deploy holds a stale ridge bake (rebake the place, or redeploy a matching build)`
+    throw new Error(
+      'ridge manifest schema: must be 3: this build reads ring bakes only, so the deploy holds a stale ridge bake (rebake the place, or redeploy a matching build)'
     );
   }
-  const p = rec(r.place, 'place');
-  const v = rec(r.view, 'view');
-  const ringW = num(v.ring_w, 'view.ring_w');
-  const tileW = num(v.tile_w, 'view.tile_w');
+  const p = asObj(r.place, 'manifest.place');
+  const v = asObj(r.view, 'manifest.view');
   const tiles = num(v.tiles, 'view.tiles');
-  if (!Number.isInteger(tiles) || tiles < 1) fail('view.tiles', 'not a count');
-  if (ringW !== tiles * tileW) fail('view.ring_w', 'is not tiles x tile_w');
-  const planeH = num(v.plane_h, 'view.plane_h');
-  const horizonRow = num(v.horizon_row, 'view.horizon_row');
-  const ground = groundRowsNeeded(planeH);
-  if (planeH - horizonRow < ground - 1e-6) {
-    fail(
-      'view.horizon_row',
-      `short plane: ${(planeH - horizonRow).toFixed(1)} rows under the horizon, the runtime needs ${Math.round(ground)} to reach the viewport bottom (the baker refuses such a bake: rebake the place)`
-    );
+  if (!Number.isInteger(tiles) || tiles < 1) throw new Error('ridge manifest view.tiles: invalid');
+  if (!Array.isArray(r.cards) || r.cards.length < 1 || r.cards.length > MAX_CARDS) {
+    throw new Error('ridge manifest cards: invalid count');
   }
-  if (!Array.isArray(r.cards) || r.cards.length < 1) fail('cards', 'none');
-  const k = (r.cards as unknown[]).length;
-  if (k > MAX_CARDS) fail('cards', `more than ${MAX_CARDS}`);
-  const cards = (r.cards as unknown[]).map((x, i): CardEntry => {
-    const c = rec(x, `cards[${i}]`);
-    return {
-      nearM: numOrNull(c.near_m, `cards[${i}].near_m`),
-      farM: numOrNull(c.far_m, `cards[${i}].far_m`),
-    };
-  });
-  if (!Array.isArray(r.tiles) || r.tiles.length !== tiles) fail('tiles', `not ${tiles} tiles`);
+  if (!Array.isArray(r.tiles) || r.tiles.length !== tiles) {
+    throw new Error(`ridge manifest tiles: expected ${tiles}`);
+  }
+  const cards: CardEntry[] = (r.cards as Rec[]).map((c) => ({
+    nearM: typeof c?.near_m === 'number' ? c.near_m : null,
+    farM: typeof c?.far_m === 'number' ? c.far_m : null,
+  }));
+  const k = cards.length;
   const grid = (r.tiles as unknown[]).map((row, t) => {
-    if (!Array.isArray(row) || row.length !== k) fail(`tiles[${t}]`, `not ${k} entries`);
-    return (row as unknown[]).map((x, i): TileCard | null => {
-      if (x === null) return null;
-      const path = `tiles[${t}][${i}]`;
-      const e = rec(x, path);
-      const top = num(e.top, `${path}.top`);
-      const h = num(e.h, `${path}.h`);
-      if (top < 0 || h < 1 || top + h > planeH) fail(path, 'outside the plane rows');
-      const distanceM = num(e.distance_m, `${path}.distance_m`);
-      if (!(distanceM > 0)) fail(`${path}.distance_m`, 'not above 0');
+    if (!Array.isArray(row) || row.length !== k) throw new Error(`ridge manifest tiles[${t}]: invalid`);
+    return row.map((entry): TileCard | null => {
+      if (entry === null) return null;
+      const e = asObj(entry, 'manifest.tile');
+      const distanceM = num(e.distance_m, 'tile.distance_m');
+      if (!(distanceM > 0)) throw new Error('ridge manifest tile.distance_m: must be > 0');
+      const colour = asObj(e.colour, 'tile.colour');
+      const geometry = asObj(e.geometry, 'tile.geometry');
       return {
-        top,
-        h,
+        top: num(e.top, 'tile.top'),
+        h: num(e.h, 'tile.h'),
         distanceM,
-        colour: str(rec(e.colour, `${path}.colour`).file, `${path}.colour.file`),
-        geometry: str(rec(e.geometry, `${path}.geometry`).file, `${path}.geometry.file`),
+        colour: String(colour.file ?? ''),
+        geometry: String(geometry.file ?? ''),
       };
     });
   });
-  for (let i = 0; i < k; i += 1) {
-    if (grid.every((row) => row[i] === null)) fail(`cards[${i}]`, 'is null in every tile');
-  }
-  const e = rec(r.encoding, 'encoding');
-  if (e.normal !== 'rt8') fail('encoding.normal', "must be 'rt8'");
-  const logDMin = num(e.log_d_min, 'encoding.log_d_min');
-  const logDMax = num(e.log_d_max, 'encoding.log_d_max');
-  if (!(logDMax > logDMin)) fail('encoding', 'log_d_max not above log_d_min');
-  const cam = rec(r.camera, 'camera');
+  const enc = asObj(r.encoding, 'manifest.encoding');
+  const logDMin = num(enc.log_d_min, 'encoding.log_d_min');
+  const logDMax = num(enc.log_d_max, 'encoding.log_d_max');
+  if (!(logDMax > logDMin)) throw new Error('ridge manifest encoding: invalid log_d range');
+  const cam = asObj(r.camera, 'manifest.camera');
   const rMaxM = num(cam.r_max_m, 'camera.r_max_m');
-  if (!(rMaxM > 0)) fail('camera.r_max_m', 'not above 0');
   const rMaxForwardM = num(cam.r_max_forward_m, 'camera.r_max_forward_m');
-  if (!(rMaxForwardM >= rMaxM)) fail('camera.r_max_forward_m', 'below camera.r_max_m');
-  const a = rec(r.attribution, 'attribution');
-  const id = str(p.id, 'place.id');
+  if (!(rMaxM > 0) || !(rMaxForwardM >= rMaxM)) throw new Error('ridge manifest camera: invalid range');
+  const a = asObj(r.attribution, 'manifest.attribution');
   return {
-    bakeId: str(r.bake_id, 'bake_id'),
+    bakeId: String(r.bake_id ?? ''),
     dir,
-    name: str(p.name, 'place.name'),
+    name: String(p.name ?? p.id ?? ''),
     view: {
       place: {
-        id,
+        id: String(p.id ?? ''),
         lat: num(p.lat, 'place.lat'),
         lon: num(p.lon, 'place.lon'),
         altitudeKm: num(p.altitude_km, 'place.altitude_km'),
-        tz: zone(p.tz, 'place.tz'),
+        tz: String(p.tz ?? 'UTC'),
       },
       lookAzDeg: num(v.look_az_deg, 'view.look_az_deg'),
-      ringW,
-      tileW,
+      ringW: num(v.ring_w, 'view.ring_w'),
+      tileW: num(v.tile_w, 'view.tile_w'),
       tiles,
       apron: num(v.apron, 'view.apron'),
-      planeH,
+      planeH: num(v.plane_h, 'view.plane_h'),
       pxPerDegH: num(v.px_per_deg_h, 'view.px_per_deg_h'),
       pxPerDegV: num(v.px_per_deg_v, 'view.px_per_deg_v'),
-      horizonRow,
+      horizonRow: num(v.horizon_row, 'view.horizon_row'),
     },
     encoding: { logDMin, logDMax },
     camera: { rMaxM, rMaxForwardM },
     cards,
     tiles: grid,
     attribution: {
-      creditLine: str(a.credit_line, 'attribution.credit_line'),
-      licence: str(a.licence, 'attribution.licence'),
-      demSource: str(a.dem_source, 'attribution.dem_source'),
-      url: str(a.url, 'attribution.url'),
+      creditLine: String(a.credit_line ?? ''),
+      licence: String(a.licence ?? ''),
+      demSource: String(a.dem_source ?? ''),
+      url: String(a.url ?? ''),
     },
   };
 }

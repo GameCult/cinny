@@ -1,13 +1,12 @@
 // The ridge cards the scene composes, lit, kept resident by tile: the one owner of which tiles of the ring are in memory. `ensure` is told the arc of
 // azimuth the view is about to need; it fetches and decodes the tiles of that arc it does not hold, one tile at a time, lights each card of a tile
-// (`lightCards.ts`, one lighter for the one sky this backdrop was made for) and drops the tiles beyond the arc and its margin. The files of the tiles to make
-// are fetched a few at a time, each against a timeout. A tile that fails is a tile the scene draws as absence, asked for again by the loader itself after a growing
-// pause, for as long as the arc last asked for wants it (whoever asked, a scene's timer or none: a still has no timer); a file the server says is not there (404) is
-// not asked for again while its tile stays: the scene draws the cards of the tile that came. Nothing is thrown into the scene.
+// (`lightCards.ts`, one lighter for the one sky this backdrop was made for) and drops the tiles beyond the arc and its margin. A tile that fails is a tile
+// the scene draws as absence, retried up to MAX_RETRIES with bounded exponential backoff while the arc last asked for wants it; a 404/410 file is not asked
+// for again while its tile stays. Nothing is thrown into the scene.
 import type { RidgeManifest } from './manifest';
 import type { PhysicalSky } from './physicalSky';
 import { createLighter } from './lightCards';
-import type { CardBitmaps, Lighter } from './lightCards';
+import type { Lighter } from './lightCards';
 import { KEEP_MARGIN_TILES, LOAD_MARGIN_TILES, residentTiles } from './ring';
 
 /** A range of unwrapped compass azimuth, degrees, `fromDeg <= toDeg`. */
@@ -50,11 +49,10 @@ export interface BackdropDeps {
 /** A file the server answered 404 or 410 for: asking again will not make it appear. */
 export class NotFound extends Error {}
 
-/** Requests in flight at once, over all tiles; how long one may take; the pause before a failed tile is asked for again (doubled each failure, to the cap). */
-export const FETCH_PARALLEL = 6;
 export const FETCH_TIMEOUT_MS = 15_000;
 export const RETRY_FIRST_MS = 1_000;
 export const RETRY_MAX_MS = 60_000;
+export const MAX_RETRIES = 4;
 
 const fetchBlob = async (url: string, signal?: AbortSignal): Promise<Blob> => {
   const res = await fetch(url, { signal });
@@ -84,18 +82,15 @@ export function createBackdrop(
   const tileDeg = 360 / view.tiles;
   let lighter = makeLighter(manifest, sky);
   const held = new Map<number, LitTile[]>();
-  /** Tiles that failed, when they may be asked for again and the pause after the next failure. */
-  const failed = new Map<number, { until: number; pause: number }>();
+  const failed = new Map<number, { until: number; pause: number; tries: number }>();
   const heard = new Set<() => void>();
   let disposed = false;
   let running: Promise<void> | null = null;
   let want: { arc: Arc; first?: Arc } | null = null;
   /** The arc last asked for: what the loader keeps its tiles for and retries for. */
   let wanted: { arc: Arc; first?: Arc } | null = null;
-  /** Ask for the arc wanted once more: a pass ends in `schedule`, which is defined before the backdrop that can be asked. */
   let askAgain: () => void = () => undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  /** The pass that is on the wire: dispose gives up its requests, as a newer arc does. */
   let current: AbortController | null = null;
 
   const drop = (tile: number) => {
@@ -106,33 +101,23 @@ export function createBackdrop(
     held.delete(tile);
   };
 
-  // At most FETCH_PARALLEL requests at once over every tile, each with its own timeout (the signal is passed on, and a fetch that ignores it is still given up on).
-  // A slot is handed straight to the next waiter, so `active` never dips for a request issued in between to slip into; it falls only when nobody waits.
-  let active = 0;
-  const queue: (() => void)[] = [];
-  const request = async (url: string, signal: AbortSignal): Promise<Blob> => {
-    if (active < FETCH_PARALLEL) active += 1;
-    else await new Promise<void>((go) => queue.push(go));
-    try {
-      if (signal.aborted) throw new Error('ridge: aborted');
-      return await new Promise<Blob>((resolve, reject) => {
-        const ctl = new AbortController();
-        const stop = () => {
-          ctl.abort();
-          reject(new Error(`ridge: ${url} ${signal.aborted ? 'aborted' : 'timed out'}`));
-        };
-        const timer = setTimeout(stop, FETCH_TIMEOUT_MS);
-        signal.addEventListener('abort', stop, { once: true });
-        get(url, ctl.signal).then(resolve, reject).finally(() => {
+  const request = (url: string, signal: AbortSignal): Promise<Blob> => {
+    if (signal.aborted) return Promise.reject(new Error('ridge: aborted'));
+    return new Promise<Blob>((resolve, reject) => {
+      const ctl = new AbortController();
+      const stop = () => {
+        ctl.abort();
+        reject(new Error(`ridge: ${url} ${signal.aborted ? 'aborted' : 'timed out'}`));
+      };
+      const timer = setTimeout(stop, FETCH_TIMEOUT_MS);
+      signal.addEventListener('abort', stop, { once: true });
+      get(url, ctl.signal)
+        .then(resolve, reject)
+        .finally(() => {
           clearTimeout(timer);
           signal.removeEventListener('abort', stop);
         });
-      });
-    } finally {
-      const next = queue.shift();
-      if (next) next();
-      else active -= 1;
-    }
+    });
   };
 
   /** The files of a tile, each settled on its own: a blob, or what became of it (`gone`: the server has none; `failed`: it may pass). */
@@ -155,10 +140,6 @@ export function createBackdrop(
     );
   }
 
-  /**
-   * Decode and light what a tile's fetch brought, one card at a time, and hold the tile. A card with a file the server does not have is left out (the scene
-   * draws the others); a tile with any file that failed otherwise is not kept (it is lit whole or not at all) and is asked for again after a pause.
-   */
   async function make(tile: number, fetched: { card: number; files: Fetched[] }[]): Promise<void> {
     const made: LitTile[] = [];
     const bitmaps: ImageBitmap[] = [];
@@ -185,8 +166,14 @@ export function createBackdrop(
       heard.forEach((cb) => cb());
     } catch {
       made.forEach((t) => (t.canvas.width = 0));
-      const pause = Math.min(RETRY_MAX_MS, (failed.get(tile)?.pause ?? RETRY_FIRST_MS / 2) * 2);
-      failed.set(tile, { until: now() + pause, pause });
+      const prev = failed.get(tile);
+      const tries = (prev?.tries ?? 0) + 1;
+      const pause = Math.min(RETRY_MAX_MS, (prev?.pause ?? RETRY_FIRST_MS / 2) * 2);
+      failed.set(tile, {
+        until: tries > MAX_RETRIES ? Infinity : now() + pause,
+        pause,
+        tries,
+      });
     } finally {
       bitmaps.forEach((b) => b.close?.());
     }
@@ -201,13 +188,11 @@ export function createBackdrop(
       residentTiles(view, centre, half + KEEP_MARGIN_TILES * tileDeg).map((r) => r.tile)
     );
     [...held.keys()].filter((t) => !keep.has(t)).forEach(drop);
-    // The tile under the view first, then outward along the sweep: what the view needs now comes before what it needs next.
     const from = (r: { tile: number; turn: number }) => r.turn * 360 + r.tile * tileDeg + tileDeg / 2;
     const order = [...near]
       .sort((a, b) => Math.abs(from(a) - from0) - Math.abs(from(b) - from0))
       .map((r) => r.tile)
       .filter((t) => !held.has(t) && (failed.get(t)?.until ?? 0) <= now());
-    // Every tile's files are asked for at once (the requests queue to FETCH_PARALLEL, in this order) and made one tile at a time as they arrive.
     const stop = new AbortController();
     current = stop;
     try {
@@ -216,16 +201,15 @@ export function createBackdrop(
         const fetched = await asked[i];
         if (disposed) return;
         await make(tile, fetched);
-        // A newer arc is waiting: take it up now, with this tile made, instead of finishing an arc the view has left.
         if (want && held.has(tile)) return;
       }
     } finally {
-      stop.abort(); // what is still on the wire is for an arc the view has left
+      stop.abort();
       if (current === stop) current = null;
     }
   }
 
-  /** When the arc wanted holds a tile that failed, ask for it again at the end of its pause: the loader's own retry, the same for every tier. */
+  /** When the arc wanted holds a tile that failed within MAX_RETRIES, ask for it again at the end of its pause. */
   function schedule(): void {
     clearTimeout(retry);
     retry = undefined;
@@ -233,8 +217,10 @@ export function createBackdrop(
     const { arc } = wanted;
     const half = (arc.toDeg - arc.fromDeg) / 2 + LOAD_MARGIN_TILES * tileDeg;
     const due = residentTiles(view, (arc.fromDeg + arc.toDeg) / 2, half)
-      .filter((r) => !held.has(r.tile) && failed.has(r.tile))
-      .map((r) => (failed.get(r.tile) as { until: number }).until);
+      .filter((r) => !held.has(r.tile))
+      .map((r) => failed.get(r.tile))
+      .filter((f): f is { until: number; pause: number; tries: number } => f !== undefined && f.tries <= MAX_RETRIES)
+      .map((f) => f.until);
     if (!due.length) return;
     retry = setTimeout(() => {
       retry = undefined;
@@ -274,7 +260,7 @@ export function createBackdrop(
       wanted = null;
       want = null;
       clearTimeout(retry);
-      current?.abort(); // a scene that did not wait for its tiles, or was replaced, leaves nothing asking for them
+      current?.abort();
       [...held.keys()].forEach(drop);
       lighter.release();
     },
