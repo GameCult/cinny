@@ -125,23 +125,6 @@ export interface SkyPixels {
   sunDisc?: { x: number; y: number; rgb: Srgb; radius: number; alpha: number };
 }
 
-/** The sky for a viewport seen through `camera` (`windowFor(p.view, cssW, cssH).camera`), as a small RGBA grid the host canvas upscales smoothly. */
-export function paintSky(p: PhysicalSky, cssW: number, cssH: number, camera: Camera): SkyPixels {
-  const { w, h } = domeSize(cssW, cssH);
-  const dome = renderDome(p.atm, p.sun, camera, w, h, p.weather.cover, p.night);
-  const data = new Uint8ClampedArray(w * h * 4);
-  const out = [0, 0, 0];
-  const display = p.fit.display;
-  for (let i = 0; i < w * h; i += 1) {
-    display8(dome.hdr[i * 3], dome.hdr[i * 3 + 1], dome.hdr[i * 3 + 2], display, out);
-    data[i * 4] = out[0];
-    data[i * 4 + 1] = out[1];
-    data[i * 4 + 2] = out[2];
-    data[i * 4 + 3] = 255;
-  }
-  return { w, h, data, dome, camera, sunDisc: sunDisc(p, camera) };
-}
-
 const smooth01 = (a: number, b: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -165,4 +148,22 @@ function sunDisc(p: PhysicalSky, camera: Camera): SkyPixels['sunDisc'] {
     radius: (SUN_RADIUS * 180) / Math.PI / camera.vfovDeg,
     alpha,
   };
+}
+
+/** The sky for a viewport seen through `camera` (`windowFor(p.view, cssW, cssH).camera`), as a small RGBA grid the host canvas upscales smoothly. */
+export function paintSky(p: PhysicalSky, cssW: number, cssH: number, camera: Camera): SkyPixels {
+  const { w, h } = domeSize(cssW, cssH);
+  const dome = renderDome(p.atm, p.sun, camera, w, h, p.weather.cover, p.night);
+  const data = new Uint8ClampedArray(w * h * 4);
+  const out = [0, 0, 0];
+  const { display } = p.fit;
+  for (let i = 0; i < w * h; i += 1) {
+    display8(dome.hdr[i * 3], dome.hdr[i * 3 + 1], dome.hdr[i * 3 + 2], display, out);
+    const [r, g, b] = out;
+    data[i * 4] = r;
+    data[i * 4 + 1] = g;
+    data[i * 4 + 2] = b;
+    data[i * 4 + 3] = 255;
+  }
+  return { w, h, data, dome, camera, sunDisc: sunDisc(p, camera) };
 }
