@@ -276,7 +276,9 @@ export function GuestInvite({ initialPreview, initialBaseUrl, initialTrouble }: 
                       required
                       outlined
                       value={displayName}
-                      onChange={(evt) => setDisplayName(evt.target.value)}
+                      onChange={(evt) =>
+                        setDisplayName((evt.currentTarget as HTMLInputElement).value)
+                      }
                     />
                   </Box>
                   <Box
