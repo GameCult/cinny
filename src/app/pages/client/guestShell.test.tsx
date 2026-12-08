@@ -356,11 +356,12 @@ describe('EstatePageNav and PageRoot in guest shell', () => {
     setScopedGuestSession('tok', 'DEV', '@guest:hs.test', 'https://hs.test', '!rtd:hs.test', store);
     const guestWithNavProp = renderToString(
       <ScreenSizeProvider value={ScreenSize.Desktop}>
-        <PageRoot nav={null}>
+        <PageRoot nav={<div>nav-stub</div>}>
           <div>body</div>
         </PageRoot>
       </ScreenSizeProvider>
     );
+    expect(guestWithNavProp).not.toContain('nav-stub');
     expect(guestWithNavProp).toBe(withoutNav);
   });
 });

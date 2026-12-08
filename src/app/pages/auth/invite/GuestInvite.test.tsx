@@ -144,16 +144,24 @@ describe('guestInviteApi gates and error mappings', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('rejects whitespace-only required fields in preview and join responses', async () => {
+  it('allows room_name null/whitespace and rejects invalid required fields', async () => {
     const reqFor = (body: unknown) =>
       vi.fn().mockResolvedValue(jsonResponse(200, body)) as unknown as typeof fetch;
+
+    await expect(
+      fetchGuestInvitePreview(reqFor({ ...validPreview, room_name: null }), 'https://hs.test', 'c')
+    ).resolves.toMatchObject({ room_id: '!rtd:chat.gamecult.org', room_name: null });
+
+    await expect(
+      fetchGuestInvitePreview(reqFor({ ...validPreview, room_name: '   ' }), 'https://hs.test', 'c')
+    ).resolves.toMatchObject({ room_id: '!rtd:chat.gamecult.org', room_name: null });
 
     await expect(
       fetchGuestInvitePreview(reqFor({ ...validPreview, room_id: '   ' }), 'https://hs.test', 'c')
     ).rejects.toMatchObject({ trouble: 'unknown' });
 
     await expect(
-      fetchGuestInvitePreview(reqFor({ ...validPreview, room_name: '   ' }), 'https://hs.test', 'c')
+      fetchGuestInvitePreview(reqFor({ ...validPreview, room_name: 123 }), 'https://hs.test', 'c')
     ).rejects.toMatchObject({ trouble: 'unknown' });
 
     const baseJoin = {

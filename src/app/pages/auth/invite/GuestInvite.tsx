@@ -189,7 +189,11 @@ export function GuestInvite({ initialPreview, initialBaseUrl, initialTrouble }: 
     await clearLoginData();
   };
 
-  const roomTitle = preview?.room_name || preview?.room_alias || preview?.room_id || 'Chat room';
+  const roomTitle =
+    preview?.room_name?.trim() ||
+    preview?.room_alias?.trim() ||
+    preview?.room_id?.trim() ||
+    'Chat room';
 
   return (
     <Scroll variant="Background" visibility="Hover" size="300" hideTrack>

@@ -17,7 +17,7 @@ export function PageRoot({ nav, children }: PageRootProps) {
 
   return (
     <Box grow="Yes" className={ContainerColor({ variant: 'Background' })}>
-      {nav}
+      {hasNav && nav}
       {hasNav && screenSize !== ScreenSize.Mobile && (
         <Line variant="Background" size="300" direction="Vertical" />
       )}

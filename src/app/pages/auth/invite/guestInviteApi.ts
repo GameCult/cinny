@@ -143,16 +143,24 @@ export const fetchGuestInvitePreview = async (
   if (preview.consent_version !== GUEST_TRAINING_NOTICE_VERSION) {
     throw new InviteApiError('unsupported-notice');
   }
+  if (typeof preview.room_id !== 'string' || !preview.room_id.trim()) {
+    throw new InviteApiError('unknown');
+  }
   if (
-    typeof preview.room_id !== 'string' ||
-    !preview.room_id.trim() ||
-    typeof preview.room_name !== 'string' ||
-    !preview.room_name.trim()
+    preview.room_name !== undefined &&
+    preview.room_name !== null &&
+    typeof preview.room_name !== 'string'
   ) {
     throw new InviteApiError('unknown');
   }
 
-  return preview as GuestInvitePreview;
+  const normalizedRoomName =
+    typeof preview.room_name === 'string' ? preview.room_name.trim() || null : null;
+
+  return {
+    ...(preview as GuestInvitePreview),
+    room_name: normalizedRoomName,
+  };
 };
 
 export const hasControlChars = (value: string): boolean => {
