@@ -117,7 +117,9 @@ export const fetchGuestInvitePreview = async (
     throw new InviteApiError('not-found');
   }
 
-  const url = `${trimTrailingSlash(baseUrl)}/_synapse/client/gamecult_guest/invite/${encodeURIComponent(trimmedCode)}`;
+  const url = `${trimTrailingSlash(
+    baseUrl
+  )}/_synapse/client/gamecult_guest/invite/${encodeURIComponent(trimmedCode)}`;
   let res: Response;
   try {
     res = await request(url, { method: 'GET' });

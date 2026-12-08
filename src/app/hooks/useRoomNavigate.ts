@@ -42,7 +42,10 @@ export const useRoomNavigate = () => {
     (roomId: string, eventId?: string, opts?: NavigateOptions) => {
       const scopedRoomId = getScopedGuestRoomId();
       if (scopedRoomId) {
-        navigate(getHomeRoomPath(scopedRoomId, roomId === scopedRoomId ? eventId : undefined), opts);
+        navigate(
+          getHomeRoomPath(scopedRoomId, roomId === scopedRoomId ? eventId : undefined),
+          opts
+        );
         return;
       }
       const roomIdOrAlias = getCanonicalAliasOrRoomId(mx, roomId);

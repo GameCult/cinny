@@ -153,11 +153,7 @@ describe('guestInviteApi gates and error mappings', () => {
     ).rejects.toMatchObject({ trouble: 'unknown' });
 
     await expect(
-      fetchGuestInvitePreview(
-        reqFor({ ...validPreview, room_name: '   ' }),
-        'https://hs.test',
-        'c'
-      )
+      fetchGuestInvitePreview(reqFor({ ...validPreview, room_name: '   ' }), 'https://hs.test', 'c')
     ).rejects.toMatchObject({ trouble: 'unknown' });
 
     const baseJoin = {
@@ -249,9 +245,11 @@ describe('guestInviteApi gates and error mappings', () => {
   });
 
   it('maps join 403 consent errors and keeps trouble messages free of raw HTTP or Matrix codes', async () => {
-    const request = vi.fn().mockResolvedValue(
-      jsonResponse(403, { errcode: 'M_CONSENT_NOT_GIVEN', error: 'consent missing' })
-    );
+    const request = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(403, { errcode: 'M_CONSENT_NOT_GIVEN', error: 'consent missing' })
+      );
     await expect(
       joinWithGuestInvite(request as unknown as typeof fetch, 'https://hs.test', {
         inviteCode: 'abc',
@@ -368,7 +366,9 @@ describe('GuestInvite SSR', () => {
       const snippet = paragraph.replace(/'/g, '&#x27;');
       expect(html).toContain(snippet);
     });
-    expect(html).toContain('I have read and agree to the GameCult chat training notice (version 1)');
+    expect(html).toContain(
+      'I have read and agree to the GameCult chat training notice (version 1)'
+    );
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""/);
   });
 

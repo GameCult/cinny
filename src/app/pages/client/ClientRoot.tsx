@@ -142,7 +142,7 @@ export const createClientLogoutHandler = (
       wasScopedGuest = !!getScopedGuestRoomId(storage);
       mx?.stopClient();
     },
-    wipe: () => wipeLocalData(mx),
+    wipe: () => wipeLocalData(mx, { indexedDB: window.indexedDB, storage }),
     reload: () => {
       if (wasScopedGuest) {
         resetGuestLocationToRoot(win);

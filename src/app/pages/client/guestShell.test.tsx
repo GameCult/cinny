@@ -59,7 +59,7 @@ vi.mock('../../../client/initMatrix', async (importOriginal) => {
 vi.mock('folds', async (importOriginal) => ({
   ...(await importOriginal<typeof import('folds')>()),
   Overlay: () => null,
-  PopOut: () => null,
+  PopOut: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }));
 
 const memoryStorage = (): Storage => {
@@ -126,6 +126,7 @@ const setupGlobals = (
   const replaceState = vi.fn();
   vi.stubGlobal('localStorage', store);
   vi.stubGlobal('window', {
+    localStorage: store,
     location: {
       origin: 'https://app.example',
       href: overrides.href ?? 'https://app.example/',
@@ -487,8 +488,12 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
         <ScreenSizeProvider value={screenSize}>
           <MatrixClientProvider value={mx}>
             <SpecVersionsProvider value={{ versions: ['v1.11'] }}>
-              <AutoDiscoveryInfoProvider value={{ 'm.homeserver': { base_url: 'https://hs.test' } }}>
-                <PowerLevelsContextProvider value={{ users_default: 0, invite: 50, kick: 50, ban: 50 }}>
+              <AutoDiscoveryInfoProvider
+                value={{ 'm.homeserver': { base_url: 'https://hs.test' } }}
+              >
+                <PowerLevelsContextProvider
+                  value={{ users_default: 0, invite: 50, kick: 50, ban: 50 }}
+                >
                   <RoomsNotificationPreferencesProvider
                     value={{ mute: new Set(), specialMessages: new Set(), allMessages: new Set() }}
                   >
@@ -508,7 +513,14 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
   };
 
   it('shows Sign out in RoomViewHeader (desktop and mobile) and gates BackRouteHandler/Search/callView Members', () => {
-    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    setScopedGuestSession(
+      'tok',
+      'DEV',
+      '@guest_1:hs.test',
+      'https://hs.test',
+      '!rtd:hs.test',
+      store
+    );
     const desktopHtml = renderWithRoom(<RoomViewHeader />, ScreenSize.Desktop);
     expect(desktopHtml).toContain('Sign out');
 
@@ -541,19 +553,29 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
   });
 
   it('hides Message DM button and dead profile chips in UserRoomProfile for scoped guests', () => {
-    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    setScopedGuestSession(
+      'tok',
+      'DEV',
+      '@guest_1:hs.test',
+      'https://hs.test',
+      '!rtd:hs.test',
+      store
+    );
     const guestProfileHtml = renderWithRoom(<UserRoomProfile userId="@alice:hs.test" />);
+    expect(guestProfileHtml).toContain('Share');
     expect(guestProfileHtml).not.toContain('Message');
     expect(guestProfileHtml).not.toContain('hs.test');
+    expect(guestProfileHtml).not.toContain('Default');
     expect(guestProfileHtml).not.toContain('Mutual Rooms');
     expect(guestProfileHtml).not.toContain('Power');
     expect(guestProfileHtml).not.toContain('Creator');
 
     setFallbackSession('tok', 'DEV', '@bob:hs.test', 'https://hs.test', store);
     const memberProfileHtml = renderWithRoom(<UserRoomProfile userId="@alice:hs.test" />);
+    expect(memberProfileHtml).toContain('Share');
     expect(memberProfileHtml).toContain('Message');
     expect(memberProfileHtml).toContain('hs.test');
-    expect(memberProfileHtml).toContain('Mutual Rooms');
+    expect(memberProfileHtml).toContain('Default');
   });
 
   it('gates RoomIntro Invite Member and Join Old Room for scoped guests', () => {
@@ -572,7 +594,14 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
         </MatrixClientProvider>
       );
 
-    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    setScopedGuestSession(
+      'tok',
+      'DEV',
+      '@guest_1:hs.test',
+      'https://hs.test',
+      '!rtd:hs.test',
+      store
+    );
     const guestHtml = renderIntro();
     expect(guestHtml).not.toContain('Invite Member');
     expect(guestHtml).not.toContain('Join Old Room');
@@ -600,7 +629,14 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
         </MatrixClientProvider>
       );
 
-    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    setScopedGuestSession(
+      'tok',
+      'DEV',
+      '@guest_1:hs.test',
+      'https://hs.test',
+      '!rtd:hs.test',
+      store
+    );
     const guestHtml = renderTombstone();
     expect(guestHtml).toContain('Room moved');
     expect(guestHtml).not.toContain('Join New Room');
@@ -620,7 +656,14 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
       return null;
     }
 
-    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    setScopedGuestSession(
+      'tok',
+      'DEV',
+      '@guest_1:hs.test',
+      'https://hs.test',
+      '!rtd:hs.test',
+      store
+    );
     renderToString(
       <MatrixClientProvider value={mx}>
         <MemoryRouter>

@@ -2,7 +2,13 @@ import React from 'react';
 import { Route, redirect } from 'react-router-dom';
 import { getFallbackSession } from '../../state/sessions';
 import { UnAuthRouteThemeManager } from '../ThemeManager';
-import { INVITE_PATH, LOGIN_PATH, REGISTER_PATH, RESET_PASSWORD_PATH, SIGNED_UP_PATH } from '../paths';
+import {
+  INVITE_PATH,
+  LOGIN_PATH,
+  REGISTER_PATH,
+  RESET_PASSWORD_PATH,
+  SIGNED_UP_PATH,
+} from '../paths';
 import { getHomePath } from '../pathUtils';
 import { AuthLayout } from './AuthLayout';
 import { GuestInvite } from './invite';

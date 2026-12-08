@@ -94,9 +94,7 @@ export function GuestInvite({ initialPreview, initialBaseUrl, initialTrouble }: 
   const [baseUrl, setBaseUrl] = useState<string | undefined>(initialBaseUrl);
   const [preview, setPreview] = useState<GuestInvitePreview | undefined>(initialPreview);
   const [previewTrouble, setPreviewTrouble] = useState<InviteTrouble | undefined>(initialTrouble);
-  const [loading, setLoading] = useState(
-    !existingSession && !initialPreview && !initialTrouble
-  );
+  const [loading, setLoading] = useState(!existingSession && !initialPreview && !initialTrouble);
 
   const [displayName, setDisplayName] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
@@ -327,9 +325,7 @@ export function GuestInvite({ initialPreview, initialBaseUrl, initialTrouble }: 
                     type="submit"
                     disabled={!consentAccepted || !validDisplayName || submitting}
                     before={
-                      submitting ? (
-                        <Spinner variant="Primary" fill="Solid" size="200" />
-                      ) : undefined
+                      submitting ? <Spinner variant="Primary" fill="Solid" size="200" /> : undefined
                     }
                   >
                     <Text as="span" size="B500">

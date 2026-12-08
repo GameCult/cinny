@@ -54,7 +54,14 @@ export const RoomIntro = as<'div', RoomIntroProps>(({ room, className, ...props 
   const scopedGuest = !!getScopedGuestRoomId();
 
   return (
-    <Box direction="Column" grow="Yes" gap="500" className={classNames(SkyPlate, className)} {...props} ref={ref}>
+    <Box
+      direction="Column"
+      grow="Yes"
+      gap="500"
+      className={classNames(SkyPlate, className)}
+      {...props}
+      ref={ref}
+    >
       <Box>
         <Avatar size="500">
           <RoomAvatar
