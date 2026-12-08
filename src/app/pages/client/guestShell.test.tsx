@@ -80,11 +80,6 @@ let actualLogoutClient: typeof import('../../../client/initMatrix').logoutClient
 beforeAll(async () => {
   const bootStore = memoryStorage();
   vi.stubGlobal('localStorage', bootStore);
-  vi.stubGlobal('window', {
-    location: { origin: 'https://app.example', href: 'https://app.example/', pathname: '/', search: '', hash: '' },
-    history: { replaceState: vi.fn() },
-    reload: vi.fn(),
-  });
   ({ createAppRoutes } = await import('../Router'));
   ({ EstatePageNav } = await import('./EstatePageNav'));
   ({ PageRoot } = await import('../../components/page'));
@@ -233,7 +228,7 @@ describe('Router scoped guest enforcement and invite routes', () => {
 
   it('redirects scoped guests from every non-scoped route to their invited home room', async () => {
     const roomId = '!rtd:hs.test';
-    const expected = '/home/!rtd%3Ahs.test/';
+    const expected = '/home/!rtd%3Ahs.test';
     setScopedGuestSession('tok', 'DEV', '@guest:hs.test', 'https://hs.test', roomId, store);
 
     const blockedRoutes = [

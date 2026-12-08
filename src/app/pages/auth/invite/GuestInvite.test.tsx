@@ -253,7 +253,7 @@ describe('submitGuestInvite and session scoping', () => {
     });
     expect(getScopedGuestRoomId(store)).toBe('!rtd:hs.test');
     expect(store.getItem('after_login_redirect_url')).toBeNull();
-    expect(target).toBe('/home/!rtd%3Ahs.test/');
+    expect(target).toBe('/home/!rtd%3Ahs.test');
   });
 
   it('clears guest scope when setFallbackSession is called for normal login', () => {
