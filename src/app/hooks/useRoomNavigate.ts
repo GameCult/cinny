@@ -15,6 +15,7 @@ import { mDirectAtom } from '../state/mDirectList';
 import { useSelectedSpace } from './router/useSelectedSpace';
 import { settingsAtom } from '../state/settings';
 import { useSetting } from '../state/hooks/settings';
+import { getScopedGuestRoomId } from '../state/sessions';
 
 export const useRoomNavigate = () => {
   const navigate = useNavigate();
@@ -26,6 +27,11 @@ export const useRoomNavigate = () => {
 
   const navigateSpace = useCallback(
     (roomId: string) => {
+      const scopedRoomId = getScopedGuestRoomId();
+      if (scopedRoomId) {
+        navigate(getHomeRoomPath(scopedRoomId));
+        return;
+      }
       const roomIdOrAlias = getCanonicalAliasOrRoomId(mx, roomId);
       navigate(getSpacePath(roomIdOrAlias));
     },
@@ -34,6 +40,11 @@ export const useRoomNavigate = () => {
 
   const navigateRoom = useCallback(
     (roomId: string, eventId?: string, opts?: NavigateOptions) => {
+      const scopedRoomId = getScopedGuestRoomId();
+      if (scopedRoomId) {
+        navigate(getHomeRoomPath(scopedRoomId, roomId === scopedRoomId ? eventId : undefined), opts);
+        return;
+      }
       const roomIdOrAlias = getCanonicalAliasOrRoomId(mx, roomId);
       const openSpaceTimeline = developerTools && spaceSelectedId === roomId;
 

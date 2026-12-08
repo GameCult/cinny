@@ -72,12 +72,17 @@ import { RoomSettingsPage } from '../../state/roomSettings';
 import { useCallEmbed, useCallStart } from '../../hooks/useCallEmbed';
 import { useLivekitSupport } from '../../hooks/useLivekitSupport';
 import { webRTCSupported } from '../../utils/rtc';
+import { LogoutDialog } from '../../components/LogoutDialog';
+import { getScopedGuestRoomId } from '../../state/sessions';
 
 type RoomMenuProps = {
   room: Room;
   requestClose: () => void;
+  scopedGuest?: boolean;
+  onSignOut?: () => void;
 };
-const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(({ room, requestClose }, ref) => {
+export const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(
+  ({ room, requestClose, scopedGuest, onSignOut }, ref) => {
   const mx = useMatrixClient();
   const [hideActivity] = useSetting(settingsAtom, 'hideActivity');
   const unread = useRoomUnread(room.roomId, roomToUnreadAtom);
@@ -162,20 +167,22 @@ const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(({ room, requestClose
       </Box>
       <Line variant="Surface" size="300" />
       <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
-        <MenuItem
-          onClick={handleInvite}
-          variant="Primary"
-          fill="None"
-          size="300"
-          after={<Icon size="100" src={Icons.UserPlus} />}
-          radii="300"
-          aria-pressed={invitePrompt}
-          disabled={!canInvite}
-        >
-          <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
-            Invite
-          </Text>
-        </MenuItem>
+        {!scopedGuest && (
+          <MenuItem
+            onClick={handleInvite}
+            variant="Primary"
+            fill="None"
+            size="300"
+            after={<Icon size="100" src={Icons.UserPlus} />}
+            radii="300"
+            aria-pressed={invitePrompt}
+            disabled={!canInvite}
+          >
+            <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
+              Invite
+            </Text>
+          </MenuItem>
+        )}
         <MenuItem
           onClick={handleCopyLink}
           size="300"
@@ -186,16 +193,18 @@ const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(({ room, requestClose
             Copy Link
           </Text>
         </MenuItem>
-        <MenuItem
-          onClick={handleOpenSettings}
-          size="300"
-          after={<Icon size="100" src={Icons.Setting} />}
-          radii="300"
-        >
-          <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
-            Room Settings
-          </Text>
-        </MenuItem>
+        {!scopedGuest && (
+          <MenuItem
+            onClick={handleOpenSettings}
+            size="300"
+            after={<Icon size="100" src={Icons.Setting} />}
+            radii="300"
+          >
+            <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
+              Room Settings
+            </Text>
+          </MenuItem>
+        )}
         <UseStateProvider initial={false}>
           {(promptJump, setPromptJump) => (
             <>
@@ -226,32 +235,50 @@ const RoomMenu = forwardRef<HTMLDivElement, RoomMenuProps>(({ room, requestClose
       </Box>
       <Line variant="Surface" size="300" />
       <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
-        <UseStateProvider initial={false}>
-          {(promptLeave, setPromptLeave) => (
-            <>
-              <MenuItem
-                onClick={() => setPromptLeave(true)}
-                variant="Critical"
-                fill="None"
-                size="300"
-                after={<Icon size="100" src={Icons.ArrowGoLeft} />}
-                radii="300"
-                aria-pressed={promptLeave}
-              >
-                <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
-                  Leave Room
-                </Text>
-              </MenuItem>
-              {promptLeave && (
-                <LeaveRoomPrompt
-                  roomId={room.roomId}
-                  onDone={requestClose}
-                  onCancel={() => setPromptLeave(false)}
-                />
-              )}
-            </>
-          )}
-        </UseStateProvider>
+        {scopedGuest ? (
+          <MenuItem
+            onClick={() => {
+              requestClose();
+              onSignOut?.();
+            }}
+            variant="Critical"
+            fill="None"
+            size="300"
+            after={<Icon size="100" src={Icons.Power} />}
+            radii="300"
+          >
+            <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
+              Sign out
+            </Text>
+          </MenuItem>
+        ) : (
+          <UseStateProvider initial={false}>
+            {(promptLeave, setPromptLeave) => (
+              <>
+                <MenuItem
+                  onClick={() => setPromptLeave(true)}
+                  variant="Critical"
+                  fill="None"
+                  size="300"
+                  after={<Icon size="100" src={Icons.ArrowGoLeft} />}
+                  radii="300"
+                  aria-pressed={promptLeave}
+                >
+                  <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
+                    Leave Room
+                  </Text>
+                </MenuItem>
+                {promptLeave && (
+                  <LeaveRoomPrompt
+                    roomId={room.roomId}
+                    onDone={requestClose}
+                    onCancel={() => setPromptLeave(false)}
+                  />
+                )}
+              </>
+            )}
+          </UseStateProvider>
+        )}
       </Box>
     </Menu>
   );
@@ -403,7 +430,9 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
 
   const [menuAnchor, setMenuAnchor] = useState<RectCords>();
   const [pinMenuAnchor, setPinMenuAnchor] = useState<RectCords>();
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const direct = useIsDirectRoom();
+  const scopedGuest = !!getScopedGuestRoomId();
 
   const pinnedEvents = useRoomPinnedEvents(room);
   const encryptionEvent = useStateEvent(room, StateEvent.RoomEncryption);
@@ -451,7 +480,7 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
       balance={screenSize === ScreenSize.Mobile}
     >
       <Box grow="Yes" gap="300">
-        {screenSize === ScreenSize.Mobile && (
+        {screenSize === ScreenSize.Mobile && !scopedGuest && (
           <BackRouteHandler>
             {(onBack) => (
               <Box shrink="No" alignItems="Center">
@@ -519,8 +548,8 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
           </Box>
         </Box>
 
-        <Box shrink="No">
-          {!encryptedRoom && (
+        <Box shrink="No" alignItems="Center">
+          {!encryptedRoom && !scopedGuest && (
             <TooltipProvider
               position="Bottom"
               offset={4}
@@ -664,10 +693,65 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
                   escapeDeactivates: stopPropagation,
                 }}
               >
-                <RoomMenu room={room} requestClose={() => setMenuAnchor(undefined)} />
+                <RoomMenu
+                  room={room}
+                  scopedGuest={scopedGuest}
+                  onSignOut={() => setLogoutOpen(true)}
+                  requestClose={() => setMenuAnchor(undefined)}
+                />
               </FocusTrap>
             }
           />
+          {scopedGuest &&
+            (screenSize === ScreenSize.Mobile ? (
+              <TooltipProvider
+                position="Bottom"
+                offset={4}
+                tooltip={
+                  <Tooltip>
+                    <Text>Sign out</Text>
+                  </Tooltip>
+                }
+              >
+                {(triggerRef) => (
+                  <IconButton
+                    variant="Critical"
+                    fill="None"
+                    ref={triggerRef}
+                    onClick={() => setLogoutOpen(true)}
+                    aria-label="Sign out"
+                  >
+                    <Icon size="400" src={Icons.Power} />
+                  </IconButton>
+                )}
+              </TooltipProvider>
+            ) : (
+              <Button
+                size="300"
+                variant="Critical"
+                fill="None"
+                radii="Pill"
+                before={<Icon size="100" src={Icons.Power} />}
+                onClick={() => setLogoutOpen(true)}
+              >
+                <Text size="B300">Sign out</Text>
+              </Button>
+            ))}
+          {scopedGuest && logoutOpen && (
+            <Overlay open backdrop={<OverlayBackdrop />}>
+              <OverlayCenter>
+                <FocusTrap
+                  focusTrapOptions={{
+                    onDeactivate: () => setLogoutOpen(false),
+                    clickOutsideDeactivates: true,
+                    escapeDeactivates: stopPropagation,
+                  }}
+                >
+                  <LogoutDialog handleClose={() => setLogoutOpen(false)} />
+                </FocusTrap>
+              </OverlayCenter>
+            </Overlay>
+          )}
         </Box>
       </Box>
     </PageHeader>
