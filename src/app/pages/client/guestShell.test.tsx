@@ -257,12 +257,13 @@ describe('Router scoped guest enforcement and invite routes', () => {
       '/nonexistent-path',
     ];
 
-    for (const route of blockedRoutes) {
-      // eslint-disable-next-line no-await-in-loop
-      const res = await queryPath(route, {}, ScreenSize.Desktop);
-      expect(res, `Expected ${route} to redirect`).toBeInstanceOf(Response);
-      expect((res as Response).headers.get('Location')).toBe(expected);
-    }
+    await Promise.all(
+      blockedRoutes.map(async (route) => {
+        const res = await queryPath(route, {}, ScreenSize.Desktop);
+        expect(res, `Expected ${route} to redirect`).toBeInstanceOf(Response);
+        expect((res as Response).headers.get('Location')).toBe(expected);
+      })
+    );
 
     // Mobile /home/ must redirect too
     const mobileHome = await queryPath('/home/', {}, ScreenSize.Mobile);

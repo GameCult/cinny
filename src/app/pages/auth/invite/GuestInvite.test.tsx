@@ -96,17 +96,18 @@ describe('guestInviteApi gates and error mappings', () => {
 
   it('blocks joinWithGuestInvite with zero fetch calls when displayName is empty or over 64 chars', async () => {
     const request = vi.fn();
-    for (const badName of ['', '   ', 'a'.repeat(65)]) {
-      // eslint-disable-next-line no-await-in-loop
-      await expect(
-        joinWithGuestInvite(request as unknown as typeof fetch, 'https://matrix.gamecult.org', {
-          inviteCode: 'abc',
-          displayName: badName,
-          consentAccepted: true,
-          consentVersion: 1,
-        })
-      ).rejects.toMatchObject({ trouble: 'invalid-request' });
-    }
+    await Promise.all(
+      ['', '   ', 'a'.repeat(65)].map((badName) =>
+        expect(
+          joinWithGuestInvite(request as unknown as typeof fetch, 'https://matrix.gamecult.org', {
+            inviteCode: 'abc',
+            displayName: badName,
+            consentAccepted: true,
+            consentVersion: 1,
+          })
+        ).rejects.toMatchObject({ trouble: 'invalid-request' })
+      )
+    );
     expect(request).not.toHaveBeenCalled();
   });
 
