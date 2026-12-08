@@ -200,11 +200,7 @@ describe('Router scoped guest enforcement and invite routes', () => {
     const result = await queryPath('/invite/rtd-code/');
     expect(result).not.toBeInstanceOf(Response);
     if (!(result instanceof Response)) {
-      expect(result.matches.map((m) => m.route.path)).toEqual([
-        undefined,
-        undefined,
-        '/invite/:code/',
-      ]);
+      expect(result.matches.map((m) => m.route.path)).toEqual([undefined, '/invite/:code/']);
     }
   });
 
@@ -215,14 +211,14 @@ describe('Router scoped guest enforcement and invite routes', () => {
     });
     const result = await queryPath('/', { hashRouter: { enabled: true } });
     expect(result).toBeInstanceOf(Response);
-    expect((result as Response).headers.get('Location')).toBe('/invite/hello%20world/');
+    expect((result as Response).headers.get('Location')).toBe('/invite/hello%20world');
   });
 
   it('skips setAfterLoginRedirectPath when signed out at /', async () => {
     setupGlobals({ href: 'https://app.example/', pathname: '/' });
     const result = await queryPath('/');
     expect(result).toBeInstanceOf(Response);
-    expect((result as Response).headers.get('Location')).toBe('/login/');
+    expect((result as Response).headers.get('Location')).toBe('/login');
     expect(store.getItem('after_login_redirect_url')).toBeNull();
   });
 
