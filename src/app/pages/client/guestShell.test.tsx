@@ -59,7 +59,7 @@ vi.mock('../../../client/initMatrix', async (importOriginal) => {
 vi.mock('folds', async (importOriginal) => ({
   ...(await importOriginal<typeof import('folds')>()),
   Overlay: () => null,
-  PopOut: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  PopOut: ({ children }: { children?: React.ReactNode }) => (children as React.ReactElement) ?? null,
 }));
 
 const memoryStorage = (): Storage => {
