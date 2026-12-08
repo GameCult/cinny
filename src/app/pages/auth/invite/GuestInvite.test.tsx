@@ -18,10 +18,13 @@ import {
   GuestInvitePreview,
   InviteApiError,
   fetchGuestInvitePreview,
+  hasControlChars,
   inviteTroubleMessage,
+  isValidGuestDisplayName,
   joinWithGuestInvite,
 } from './guestInviteApi';
 import { GuestInvite, submitGuestInvite } from './GuestInvite';
+import { getInvitePath } from '../../pathUtils';
 
 vi.mock('../../../../client/initMatrix', () => ({
   clearLoginData: vi.fn(),
@@ -94,10 +97,23 @@ describe('guestInviteApi gates and error mappings', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('blocks joinWithGuestInvite with zero fetch calls when displayName is empty or over 64 chars', async () => {
+  it('blocks joinWithGuestInvite with zero fetch calls when displayName is empty, over 64 chars, or has control chars', async () => {
     const request = vi.fn();
+    const badNames = [
+      '',
+      '   ',
+      'a'.repeat(65),
+      '\x00',
+      '\n',
+      '\r',
+      '\t',
+      '\x7f',
+      '\x1b',
+      'Alice\nBob',
+      'Bob\x7f',
+    ];
     await Promise.all(
-      ['', '   ', 'a'.repeat(65)].map((badName) =>
+      badNames.map((badName) =>
         expect(
           joinWithGuestInvite(request as unknown as typeof fetch, 'https://matrix.gamecult.org', {
             inviteCode: 'abc',
@@ -109,6 +125,70 @@ describe('guestInviteApi gates and error mappings', () => {
       )
     );
     expect(request).not.toHaveBeenCalled();
+    expect(hasControlChars('Alice\x1b')).toBe(true);
+    expect(hasControlChars('Alice')).toBe(false);
+    expect(isValidGuestDisplayName('Alice')).toBe(true);
+    expect(isValidGuestDisplayName('Alice\tBob')).toBe(false);
+  });
+
+  it('blocks joinWithGuestInvite with zero fetch calls when consentVersion !== 1', async () => {
+    const request = vi.fn();
+    await expect(
+      joinWithGuestInvite(request as unknown as typeof fetch, 'https://matrix.gamecult.org', {
+        inviteCode: 'abc',
+        displayName: 'Alice',
+        consentAccepted: true,
+        consentVersion: 2,
+      })
+    ).rejects.toMatchObject({ trouble: 'unsupported-notice' });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('rejects whitespace-only required fields in preview and join responses', async () => {
+    const reqFor = (body: unknown) =>
+      vi.fn().mockResolvedValue(jsonResponse(200, body)) as unknown as typeof fetch;
+
+    await expect(
+      fetchGuestInvitePreview(reqFor({ ...validPreview, room_id: '   ' }), 'https://hs.test', 'c')
+    ).rejects.toMatchObject({ trouble: 'unknown' });
+
+    await expect(
+      fetchGuestInvitePreview(
+        reqFor({ ...validPreview, room_name: '   ' }),
+        'https://hs.test',
+        'c'
+      )
+    ).rejects.toMatchObject({ trouble: 'unknown' });
+
+    const baseJoin = {
+      user_id: '@guest_1:hs.test',
+      device_id: 'GUEST_DEV',
+      access_token: 'tok_guest',
+      home_server: 'hs.test',
+      room_id: '!rtd:hs.test',
+    };
+
+    await Promise.all(
+      (['user_id', 'device_id', 'access_token', 'room_id'] as const).map(async (field) => {
+        const wipe = vi.fn().mockResolvedValue(undefined);
+        await expect(
+          submitGuestInvite({
+            request: reqFor({ ...baseJoin, [field]: '   ' }),
+            baseUrl: 'https://hs.test',
+            inviteCode: 'c',
+            displayName: 'Alice',
+            consentAccepted: true,
+            wipe,
+            storage: store,
+          })
+        ).rejects.toMatchObject({ trouble: 'unknown' });
+        expect(wipe).not.toHaveBeenCalled();
+      })
+    );
+  });
+
+  it('encodes invite codes once in getInvitePath', () => {
+    expect(getInvitePath('a%b')).toBe('/invite/a%25b');
   });
 
   it('maps preview HTTP status codes, errcodes, valid:false, and consent_version mismatches', async () => {

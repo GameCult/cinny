@@ -20,6 +20,20 @@ import { RoomsNotificationPreferencesProvider } from '../../hooks/useRoomsNotifi
 import { IsDirectRoomProvider, RoomProvider } from '../../hooks/useRoom';
 import { ClientConfigProvider } from '../../hooks/useClientConfig';
 
+const mockNavigateSpy = vi.fn();
+const mockNavigateComponent = vi.fn();
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-router-dom')>();
+  return {
+    ...actual,
+    useNavigate: () => mockNavigateSpy,
+    Navigate: (props: { to: string; replace?: boolean }) => {
+      mockNavigateComponent(props);
+      return null;
+    },
+  };
+});
+
 const mockEstateNavigator = vi.fn(() => <div data-testid="estate-navigator" />);
 vi.mock('../../features/estate', () => ({
   EstateNavigator: () => mockEstateNavigator(),
@@ -72,9 +86,13 @@ let EstatePageNav: typeof import('./EstatePageNav').EstatePageNav;
 let PageRoot: typeof import('../../components/page').PageRoot;
 let HomeRouteRoomProvider: typeof import('./home/RoomProvider').HomeRouteRoomProvider;
 let useRoomNavigate: typeof import('../../hooks/useRoomNavigate').useRoomNavigate;
+let useCommands: typeof import('../../hooks/useCommands').useCommands;
 let RoomViewHeader: typeof import('../../features/room/RoomViewHeader').RoomViewHeader;
 let RoomMenu: typeof import('../../features/room/RoomViewHeader').RoomMenu;
+let RoomIntro: typeof import('../../components/room-intro/RoomIntro').RoomIntro;
+let RoomTombstone: typeof import('../../features/room/RoomTombstone').RoomTombstone;
 let UserRoomProfile: typeof import('../../components/user-profile/UserRoomProfile').UserRoomProfile;
+let createClientLogoutHandler: typeof import('./ClientRoot').createClientLogoutHandler;
 let actualLogoutClient: typeof import('../../../client/initMatrix').logoutClient;
 
 beforeAll(async () => {
@@ -85,8 +103,12 @@ beforeAll(async () => {
   ({ PageRoot } = await import('../../components/page'));
   ({ HomeRouteRoomProvider } = await import('./home/RoomProvider'));
   ({ useRoomNavigate } = await import('../../hooks/useRoomNavigate'));
+  ({ useCommands } = await import('../../hooks/useCommands'));
   ({ RoomViewHeader, RoomMenu } = await import('../../features/room/RoomViewHeader'));
+  ({ RoomIntro } = await import('../../components/room-intro/RoomIntro'));
+  ({ RoomTombstone } = await import('../../features/room/RoomTombstone'));
   ({ UserRoomProfile } = await import('../../components/user-profile/UserRoomProfile'));
+  ({ createClientLogoutHandler } = await import('./ClientRoot'));
   ({ logoutClient: actualLogoutClient } = await vi.importActual<
     typeof import('../../../client/initMatrix')
   >('../../../client/initMatrix'));
@@ -125,6 +147,8 @@ beforeEach(() => {
   mockEstateNavigator.mockClear();
   mockJoinBeforeNavigate.mockClear();
   mockLogoutClientSpy.mockClear();
+  mockNavigateSpy.mockClear();
+  mockNavigateComponent.mockClear();
   setupGlobals();
 });
 
@@ -133,9 +157,24 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const makeMockRoom = (roomId: string, membership = 'join') => {
-  const emptyState = {
-    getStateEvents: () => undefined,
+type MockRoom = Parameters<typeof RoomMenu>[0]['room'];
+type MockMx = Parameters<typeof actualLogoutClient>[0];
+
+const makeMockRoom = (
+  roomId: string,
+  membership = 'join',
+  stateEvents: Record<string, Record<string, unknown>> = {}
+): MockRoom => {
+  const stateMap = {
+    getStateEvents: (type: string) => {
+      const content = stateEvents[type];
+      if (!content) return undefined;
+      return {
+        getContent: () => content,
+        getTs: () => 1700000000000,
+        getSender: () => '@creator:hs.test',
+      };
+    },
   };
   return {
     roomId,
@@ -157,15 +196,15 @@ const makeMockRoom = (roomId: string, membership = 'join') => {
     }),
     getAvatarFallbackMember: () => undefined,
     getLiveTimeline: () => ({
-      getState: () => emptyState,
+      getState: () => stateMap,
     }),
-    currentState: emptyState,
+    currentState: stateMap,
     on: vi.fn(),
     removeListener: vi.fn(),
-  } as unknown as import('matrix-js-sdk').Room;
+  } as unknown as MockRoom;
 };
 
-const makeMockMx = (rooms: ReturnType<typeof makeMockRoom>[], myUserId = '@guest_1:hs.test') => {
+const makeMockMx = (rooms: MockRoom[], myUserId = '@guest_1:hs.test'): MockMx => {
   const roomMap = new Map(rooms.map((r) => [r.roomId, r]));
   return {
     getSafeUserId: () => myUserId,
@@ -183,7 +222,7 @@ const makeMockMx = (rooms: ReturnType<typeof makeMockRoom>[], myUserId = '@guest
     clearStores: vi.fn().mockResolvedValue(undefined),
     on: vi.fn(),
     removeListener: vi.fn(),
-  } as unknown as import('matrix-js-sdk').MatrixClient;
+  } as unknown as MockMx;
 };
 
 describe('Router scoped guest enforcement and invite routes', () => {
@@ -399,6 +438,10 @@ describe('HomeRouteRoomProvider and useRoomNavigate clamping', () => {
       </MatrixClientProvider>
     );
     expect(html).not.toContain('should-not-render');
+    expect(mockNavigateComponent).toHaveBeenCalledWith({
+      to: '/home/!rtd%3Ahs.test',
+      replace: true,
+    });
     expect(mockJoinBeforeNavigate).not.toHaveBeenCalled();
   });
 
@@ -422,9 +465,16 @@ describe('HomeRouteRoomProvider and useRoomNavigate clamping', () => {
     );
 
     expect(navApi).toBeDefined();
-    expect(() => navApi?.navigateSpace('!space:hs.test')).not.toThrow();
-    expect(() => navApi?.navigateRoom('!other:hs.test', '$evt')).not.toThrow();
-    expect(() => navApi?.navigateRoom(roomId, '$evt')).not.toThrow();
+    navApi?.navigateSpace('!space:hs.test');
+    expect(mockNavigateSpy).toHaveBeenCalledWith('/home/!rtd%3Ahs.test');
+
+    mockNavigateSpy.mockClear();
+    navApi?.navigateRoom('!other:hs.test', '$evt', { replace: true });
+    expect(mockNavigateSpy).toHaveBeenCalledWith('/home/!rtd%3Ahs.test', { replace: true });
+
+    mockNavigateSpy.mockClear();
+    navApi?.navigateRoom(roomId, '$evt', { replace: true });
+    expect(mockNavigateSpy).toHaveBeenCalledWith('/home/!rtd%3Ahs.test/%24evt', { replace: true });
   });
 });
 
@@ -457,10 +507,14 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
     );
   };
 
-  it('shows Sign out in RoomViewHeader (desktop and mobile) and gates BackRouteHandler/Search', () => {
+  it('shows Sign out in RoomViewHeader (desktop and mobile) and gates BackRouteHandler/Search/callView Members', () => {
     setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
     const desktopHtml = renderWithRoom(<RoomViewHeader />, ScreenSize.Desktop);
     expect(desktopHtml).toContain('Sign out');
+
+    const callViewHtml = renderWithRoom(<RoomViewHeader callView />, ScreenSize.Desktop);
+    expect(callViewHtml).toContain('Sign out');
+    expect(callViewHtml).not.toContain('Members');
 
     const mobileHtml = renderWithRoom(<RoomViewHeader />, ScreenSize.Mobile);
     expect(mobileHtml).toContain('aria-label="Sign out"');
@@ -486,14 +540,114 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
     expect(fullMenuHtml).not.toContain('Sign out');
   });
 
-  it('hides Message DM button in UserRoomProfile for scoped guests and shows it for normal users', () => {
+  it('hides Message DM button and dead profile chips in UserRoomProfile for scoped guests', () => {
     setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
     const guestProfileHtml = renderWithRoom(<UserRoomProfile userId="@alice:hs.test" />);
     expect(guestProfileHtml).not.toContain('Message');
+    expect(guestProfileHtml).not.toContain('hs.test');
+    expect(guestProfileHtml).not.toContain('Mutual Rooms');
+    expect(guestProfileHtml).not.toContain('Power');
+    expect(guestProfileHtml).not.toContain('Creator');
 
     setFallbackSession('tok', 'DEV', '@bob:hs.test', 'https://hs.test', store);
     const memberProfileHtml = renderWithRoom(<UserRoomProfile userId="@alice:hs.test" />);
     expect(memberProfileHtml).toContain('Message');
+    expect(memberProfileHtml).toContain('hs.test');
+    expect(memberProfileHtml).toContain('Mutual Rooms');
+  });
+
+  it('gates RoomIntro Invite Member and Join Old Room for scoped guests', () => {
+    const roomWithPred = makeMockRoom('!rtd:hs.test', 'join', {
+      'm.room.create': { predecessor: { room_id: '!old:hs.test' } },
+    });
+    const mx = makeMockMx([roomWithPred], '@guest_1:hs.test');
+    const renderIntro = () =>
+      renderToString(
+        <MatrixClientProvider value={mx}>
+          <SpecVersionsProvider value={{ versions: ['v1.11'] }}>
+            <MemoryRouter>
+              <RoomIntro room={roomWithPred} />
+            </MemoryRouter>
+          </SpecVersionsProvider>
+        </MatrixClientProvider>
+      );
+
+    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    const guestHtml = renderIntro();
+    expect(guestHtml).not.toContain('Invite Member');
+    expect(guestHtml).not.toContain('Join Old Room');
+    expect(guestHtml).not.toContain('Open Old Room');
+
+    setFallbackSession('tok', 'DEV', '@bob:hs.test', 'https://hs.test', store);
+    const memberHtml = renderIntro();
+    expect(memberHtml).toContain('Invite Member');
+    expect(memberHtml).toContain('Join Old Room');
+  });
+
+  it('gates RoomTombstone Join New Room for scoped guests', () => {
+    const room = makeMockRoom('!rtd:hs.test', 'join');
+    const mx = makeMockMx([room], '@guest_1:hs.test');
+    const renderTombstone = () =>
+      renderToString(
+        <MatrixClientProvider value={mx}>
+          <MemoryRouter>
+            <RoomTombstone
+              roomId="!rtd:hs.test"
+              replacementRoomId="!new:hs.test"
+              body="Room moved"
+            />
+          </MemoryRouter>
+        </MatrixClientProvider>
+      );
+
+    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    const guestHtml = renderTombstone();
+    expect(guestHtml).toContain('Room moved');
+    expect(guestHtml).not.toContain('Join New Room');
+    expect(guestHtml).not.toContain('Open New Room');
+
+    setFallbackSession('tok', 'DEV', '@bob:hs.test', 'https://hs.test', store);
+    expect(renderTombstone()).toContain('Join New Room');
+  });
+
+  it('omits startdm, join, leave, and invite slash commands for scoped guests', () => {
+    const room = makeMockRoom('!rtd:hs.test', 'join');
+    const mx = makeMockMx([room], '@guest_1:hs.test');
+    let captured: ReturnType<typeof useCommands> | undefined;
+
+    function CommandProbe() {
+      captured = useCommands(mx, room);
+      return null;
+    }
+
+    setScopedGuestSession('tok', 'DEV', '@guest_1:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    renderToString(
+      <MatrixClientProvider value={mx}>
+        <MemoryRouter>
+          <CommandProbe />
+        </MemoryRouter>
+      </MatrixClientProvider>
+    );
+    expect(captured).toBeDefined();
+    expect(captured).not.toHaveProperty('startdm');
+    expect(captured).not.toHaveProperty('join');
+    expect(captured).not.toHaveProperty('leave');
+    expect(captured).not.toHaveProperty('invite');
+    expect(captured).toHaveProperty('me');
+    expect(captured).toHaveProperty('shrug');
+
+    setFallbackSession('tok', 'DEV', '@bob:hs.test', 'https://hs.test', store);
+    renderToString(
+      <MatrixClientProvider value={mx}>
+        <MemoryRouter>
+          <CommandProbe />
+        </MemoryRouter>
+      </MatrixClientProvider>
+    );
+    expect(captured).toHaveProperty('startdm');
+    expect(captured).toHaveProperty('join');
+    expect(captured).toHaveProperty('leave');
+    expect(captured).toHaveProperty('invite');
   });
 });
 
@@ -530,7 +684,7 @@ describe('Logout, removeFallbackSession, and softLogout guest behavior', () => {
     expect(getSoftLogout(store)).toBeUndefined();
   });
 
-  it('logoutClient resets location before reload when logging out a scoped guest', async () => {
+  it('logoutClient resets location before reload when logging out a scoped guest, including hashRouter pathname', async () => {
     const { reload, replaceState } = setupGlobals({
       href: 'https://app.example/home/!rtd%3Ahs.test/',
       pathname: '/home/!rtd%3Ahs.test/',
@@ -544,13 +698,41 @@ describe('Logout, removeFallbackSession, and softLogout guest behavior', () => {
     expect(reload).toHaveBeenCalledTimes(1);
 
     const hashRig = setupGlobals({
-      href: 'https://app.example/#/home/!rtd%3Ahs.test/',
-      pathname: '/',
+      href: 'https://app.example/invite/code/#/home/!rtd%3Ahs.test/',
+      pathname: '/invite/code/',
       hash: '#/home/!rtd%3Ahs.test/',
     });
     setScopedGuestSession('tok', 'DEV', '@guest:hs.test', 'https://hs.test', '!rtd:hs.test', store);
     await actualLogoutClient(mx);
+    expect(hashRig.replaceState).toHaveBeenCalledWith(null, '', '/');
     expect((window.location as { hash: string }).hash).toBe('#/');
     expect(hashRig.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('ClientRoot SessionLoggedOut handler resets guest URL before reload without poisoning after_login_redirect_url', async () => {
+    const hashRig = setupGlobals({
+      href: 'https://app.example/invite/code/#/home/!rtd%3Ahs.test/',
+      pathname: '/invite/code/',
+      hash: '#/home/!rtd%3Ahs.test/',
+    });
+    setScopedGuestSession('tok', 'DEV', '@guest:hs.test', 'https://hs.test', '!rtd:hs.test', store);
+    const mx = makeMockMx([]);
+    const handleLogout = createClientLogoutHandler(mx, store, window);
+
+    await handleLogout({ data: { soft_logout: true } } as never);
+
+    expect(hashRig.replaceState).toHaveBeenCalledWith(null, '', '/');
+    expect((window.location as { hash: string }).hash).toBe('#/');
+    expect(hashRig.reload).toHaveBeenCalledTimes(1);
+    expect(getScopedGuestRoomId(store)).toBeUndefined();
+    expect(getSoftLogout(store)).toBeUndefined();
+
+    // Simulate reload at '/' after reset
+    setupGlobals({ href: 'https://app.example/', pathname: '/', hash: '' });
+    const handler = createStaticHandler(createAppRoutes({}, ScreenSize.Desktop));
+    const res = await handler.query(new Request('https://app.example/'));
+    expect(res).toBeInstanceOf(Response);
+    expect((res as Response).headers.get('Location')).toBe('/login');
+    expect(store.getItem('after_login_redirect_url')).toBeNull();
   });
 });

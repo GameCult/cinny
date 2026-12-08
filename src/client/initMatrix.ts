@@ -10,7 +10,7 @@ import {
 import { wipeLocalData } from './wipeLocalData';
 import { cryptoCallbacks } from './secretStorageKeys';
 import { clearNavToActivePathStore } from '../app/state/navToActivePath';
-import { getScopedGuestRoomId } from '../app/state/sessions';
+import { getScopedGuestRoomId, resetGuestLocationToRoot } from '../app/state/sessions';
 import { pushSessionToSW } from '../sw-session';
 import { startResumeSync } from './resumeSync';
 import { startWatchdog } from './watchdog';
@@ -124,11 +124,7 @@ export const logoutClient = async (mx: MatrixClient) => {
   }
   await wipeLocalData(mx);
   if (wasScopedGuest) {
-    if (window.location.hash.startsWith('#/')) {
-      window.location.hash = '#/';
-    } else {
-      window.history.replaceState(null, '', '/');
-    }
+    resetGuestLocationToRoot();
   }
   window.location.reload();
 };

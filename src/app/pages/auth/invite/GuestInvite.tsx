@@ -14,7 +14,6 @@ import { wipeLocalData } from '../../../../client/wipeLocalData';
 import { clearLoginData } from '../../../../client/initMatrix';
 import { deleteAfterLoginRedirectPath } from '../../afterLoginRedirectPath';
 import { getHomePath, getHomeRoomPath } from '../../pathUtils';
-import { tryDecodeURIComponent } from '../../../utils/dom';
 import {
   GUEST_TRAINING_NOTICE_V1,
   GUEST_TRAINING_NOTICE_VERSION,
@@ -30,7 +29,9 @@ import {
   InviteApiError,
   InviteTrouble,
   fetchGuestInvitePreview,
+  hasControlChars,
   inviteTroubleMessage,
+  isValidGuestDisplayName,
   joinWithGuestInvite,
 } from './guestInviteApi';
 
@@ -85,7 +86,7 @@ export type GuestInviteProps = {
 export function GuestInvite({ initialPreview, initialBaseUrl, initialTrouble }: GuestInviteProps) {
   const navigate = useNavigate();
   const { code: rawCode } = useParams();
-  const code = rawCode ? tryDecodeURIComponent(rawCode).trim() : '';
+  const code = rawCode?.trim() ?? '';
   const clientConfig = useClientConfig();
   const existingSession = getFallbackSession();
   const existingScopedRoomId = getScopedGuestRoomId();
@@ -154,9 +155,12 @@ export function GuestInvite({ initialPreview, initialBaseUrl, initialTrouble }: 
     };
   }, [clientConfig, code, existingSession, initialPreview, initialTrouble]);
 
+  const validDisplayName = isValidGuestDisplayName(displayName);
+  const displayNameHasControlChars = hasControlChars(displayName.trim());
+
   const handleSubmit: FormEventHandler<HTMLFormElement> = async (evt) => {
     evt.preventDefault();
-    if (!baseUrl || !preview || !consentAccepted || !displayName.trim() || submitting) return;
+    if (!baseUrl || !preview || !consentAccepted || !validDisplayName || submitting) return;
 
     setSubmitting(true);
     setJoinTrouble(undefined);
@@ -314,11 +318,14 @@ export function GuestInvite({ initialPreview, initialBaseUrl, initialTrouble }: 
                     </Text>
                   </Box>
                   {joinTrouble && <FieldError message={inviteTroubleMessage(joinTrouble)} />}
+                  {!joinTrouble && displayNameHasControlChars && (
+                    <FieldError message={inviteTroubleMessage('invalid-request')} />
+                  )}
                   <Button
                     variant="Primary"
                     size="500"
                     type="submit"
-                    disabled={!consentAccepted || !displayName.trim() || submitting}
+                    disabled={!consentAccepted || !validDisplayName || submitting}
                     before={
                       submitting ? (
                         <Spinner variant="Primary" fill="Solid" size="200" />

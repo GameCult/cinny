@@ -468,6 +468,7 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
   const parentSpace = useSpaceOptionally();
   const handleMemberToggle = () => {
     if (callView) {
+      if (scopedGuest) return;
       openSettings(room.roomId, parentSpace?.roomId, RoomSettingsPage.MembersPage);
       return;
     }
@@ -630,7 +631,7 @@ export function RoomViewHeader({ callView }: { callView?: boolean }) {
           {!room.isCallRoom() && livekitSupported && rtcSupported && hasCallPermission && (
             <CallButton />
           )}
-          {screenSize === ScreenSize.Desktop && (
+          {screenSize === ScreenSize.Desktop && (!callView || !scopedGuest) && (
             <TooltipProvider
               position="Bottom"
               offset={4}

@@ -27,6 +27,7 @@ import { getStateEvent } from '../utils/room';
 import { splitWithSpace } from '../utils/common';
 import { runJoinCommand } from '../features/estate/joinEstateRoom';
 import { createRoomEncryptionState } from '../components/create-room';
+import { getScopedGuestRoomId } from '../state/sessions';
 
 export const SHRUG = '¯\\_(ツ)_/¯';
 export const TABLEFLIP = '(╯°□°)╯︵ ┻━┻';
@@ -169,11 +170,12 @@ export type CommandContent = {
 
 export type CommandRecord = Record<Command, CommandContent>;
 
-export const useCommands = (mx: MatrixClient, room: Room): CommandRecord => {
+export const useCommands = (mx: MatrixClient, room: Room): Partial<CommandRecord> => {
   const { navigateRoom } = useRoomNavigate();
+  const scopedGuest = !!getScopedGuestRoomId();
 
-  const commands: CommandRecord = useMemo(
-    () => ({
+  const commands: Partial<CommandRecord> = useMemo(() => {
+    const allCommands: CommandRecord = {
       [Command.Me]: {
         name: Command.Me,
         description: 'Send action message',
@@ -523,9 +525,17 @@ export const useCommands = (mx: MatrixClient, room: Room): CommandRecord => {
           await mx.sendStateEvent(room.roomId, StateEvent.RoomServerAcl as any, aclContent);
         },
       },
-    }),
-    [mx, room, navigateRoom]
-  );
+    };
+
+    if (!scopedGuest) return allCommands;
+
+    const scopedCommands: Partial<CommandRecord> = { ...allCommands };
+    delete scopedCommands[Command.StartDm];
+    delete scopedCommands[Command.Join];
+    delete scopedCommands[Command.Leave];
+    delete scopedCommands[Command.Invite];
+    return scopedCommands;
+  }, [mx, room, navigateRoom, scopedGuest]);
 
   return commands;
 };

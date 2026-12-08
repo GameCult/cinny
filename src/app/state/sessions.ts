@@ -93,6 +93,17 @@ export const getScopedGuestRoomId = (
   const scopedRoomId = storage.getItem(SCOPED_GUEST_ROOM_KEY)?.trim();
   return scopedRoomId || undefined;
 };
+
+export const resetGuestLocationToRoot = (
+  win: Pick<Window, 'history' | 'location'> = window
+): void => {
+  const hadHashRoute = win.location.hash.startsWith('#/');
+  win.history.replaceState(null, '', '/');
+  if (hadHashRoute) {
+    // eslint-disable-next-line no-param-reassign
+    win.location.hash = '#/';
+  }
+};
 /**
  * End of migration code for old session
  */

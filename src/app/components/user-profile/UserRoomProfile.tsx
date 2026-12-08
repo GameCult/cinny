@@ -96,10 +96,10 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
             )}
           </Box>
           <Box alignItems="Center" gap="200" wrap="Wrap">
-            {server && <ServerChip server={server} />}
+            {!scopedGuest && server && <ServerChip server={server} />}
             <ShareChip userId={userId} />
-            {creator ? <CreatorChip /> : <PowerChip userId={userId} />}
-            {userId !== myUserId && <MutualRoomsChip userId={userId} />}
+            {!scopedGuest && (creator ? <CreatorChip /> : <PowerChip userId={userId} />)}
+            {!scopedGuest && userId !== myUserId && <MutualRoomsChip userId={userId} />}
             {userId !== myUserId && <OptionsChip userId={userId} />}
           </Box>
         </Box>

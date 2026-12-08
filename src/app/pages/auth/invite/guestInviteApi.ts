@@ -141,11 +141,29 @@ export const fetchGuestInvitePreview = async (
   if (preview.consent_version !== GUEST_TRAINING_NOTICE_VERSION) {
     throw new InviteApiError('unsupported-notice');
   }
-  if (typeof preview.room_id !== 'string' || !preview.room_id) {
+  if (
+    typeof preview.room_id !== 'string' ||
+    !preview.room_id.trim() ||
+    typeof preview.room_name !== 'string' ||
+    !preview.room_name.trim()
+  ) {
     throw new InviteApiError('unknown');
   }
 
   return preview as GuestInvitePreview;
+};
+
+export const hasControlChars = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
+
+export const isValidGuestDisplayName = (value: string): boolean => {
+  const trimmed = value.trim();
+  return trimmed.length >= 1 && trimmed.length <= 64 && !hasControlChars(trimmed);
 };
 
 export type JoinGuestInviteParams = {
@@ -168,7 +186,7 @@ export const joinWithGuestInvite = async (
   }
 
   const trimmedName = displayName.trim();
-  if (trimmedName.length < 1 || trimmedName.length > 64) {
+  if (!isValidGuestDisplayName(trimmedName)) {
     throw new InviteApiError('invalid-request');
   }
 
@@ -206,13 +224,13 @@ export const joinWithGuestInvite = async (
   const joinRes = body as Partial<GuestJoinResponse>;
   if (
     typeof joinRes.user_id !== 'string' ||
-    !joinRes.user_id ||
+    !joinRes.user_id.trim() ||
     typeof joinRes.device_id !== 'string' ||
-    !joinRes.device_id ||
+    !joinRes.device_id.trim() ||
     typeof joinRes.access_token !== 'string' ||
-    !joinRes.access_token ||
+    !joinRes.access_token.trim() ||
     typeof joinRes.room_id !== 'string' ||
-    !joinRes.room_id
+    !joinRes.room_id.trim()
   ) {
     throw new InviteApiError('unknown');
   }
