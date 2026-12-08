@@ -566,7 +566,7 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
     expect(guestProfileHtml).toContain('Share');
     expect(guestProfileHtml).not.toContain('Message');
     expect(guestProfileHtml).not.toContain('hs.test');
-    expect(guestProfileHtml).not.toContain('Default');
+    expect(guestProfileHtml).not.toContain('Member');
     expect(guestProfileHtml).not.toContain('Mutual Rooms');
     expect(guestProfileHtml).not.toContain('Power');
     expect(guestProfileHtml).not.toContain('Creator');
@@ -576,7 +576,7 @@ describe('RoomViewHeader, RoomMenu, and UserRoomProfile guest gating', () => {
     expect(memberProfileHtml).toContain('Share');
     expect(memberProfileHtml).toContain('Message');
     expect(memberProfileHtml).toContain('hs.test');
-    expect(memberProfileHtml).toContain('Default');
+    expect(memberProfileHtml).toContain('Member');
   });
 
   it('gates RoomIntro Invite Member and Join Old Room for scoped guests', () => {
