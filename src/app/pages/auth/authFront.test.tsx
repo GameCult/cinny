@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
+import { Button } from 'folds';
 import { AutoDiscoveryInfoProvider } from '../../hooks/useAutoDiscoveryInfo';
 import { AuthServerProvider } from '../../hooks/useAuthServer';
 import { AuthFlowsProvider } from '../../hooks/useAuthFlows';
@@ -30,17 +31,26 @@ const mas: AutoDiscoveryInfo = {
 const entryConfig: ClientConfig = {
   registration: { enabled: true, url: 'https://accounts.example/join' },
 };
-const flows = {
-  loginFlows: { flows: [{ type: 'm.login.password' }] },
-  registerFlows: { status: 400 },
-} as never;
+const defaultLoginFlows = [{ type: 'm.login.password' }];
 
-const render = (ui: React.ReactElement, info: AutoDiscoveryInfo, config: ClientConfig = {}) =>
+const render = (
+  ui: React.ReactElement,
+  info: AutoDiscoveryInfo,
+  config: ClientConfig = {},
+  loginFlows: unknown[] = defaultLoginFlows
+) =>
   renderToString(
     <MemoryRouter>
       <AutoDiscoveryInfoProvider value={info}>
         <AuthServerProvider value="hs.example">
-          <AuthFlowsProvider value={flows}>
+          <AuthFlowsProvider
+            value={
+              {
+                loginFlows: { flows: loginFlows },
+                registerFlows: { status: 400 },
+              } as never
+            }
+          >
             <ClientConfigProvider value={config}>{ui}</ClientConfigProvider>
           </AuthFlowsProvider>
         </AuthServerProvider>
@@ -109,5 +119,80 @@ describe('ResetPassword', () => {
     const plainHtml = render(<ResetPassword />, plain);
     expect(plainHtml).toContain('in-client reset form');
     expect(plainHtml).not.toContain('managed by your sign-in service');
+  });
+});
+
+const getButtonClass = (variant: 'Primary' | 'Secondary'): string => {
+  const html = renderToString(
+    variant === 'Primary' ? (
+      <Button as="a" href="#" size="500" variant="Primary">
+        x
+      </Button>
+    ) : (
+      <Button as="a" href="#" size="500" variant="Secondary" fill="Soft" outlined>
+        x
+      </Button>
+    )
+  );
+  const match = html.match(/class="([^"]+)"/);
+  if (!match) throw new Error(`Missing class on ${variant} button`);
+  return match[1];
+};
+
+const extractSsoLinkClass = (html: string): string => {
+  const match = html.match(/<a\b[^>]*href="[^"]*\/login\/sso\/redirect[^"]*"[^>]*>/);
+  if (!match) throw new Error('Missing SSO redirect link in rendered HTML');
+  const classMatch = match[0].match(/class="([^"]+)"/);
+  if (!classMatch) throw new Error('Missing class attribute on SSO redirect link');
+  return classMatch[1];
+};
+
+describe('Login SSO CTA', () => {
+  it('sole m.login.sso without identity_providers renders "Sign in with GameCult" as Primary CTA without password form or OrDivider', () => {
+    const html = render(<Login />, plain, {}, [{ type: 'm.login.sso' }]);
+    expect(html).toContain('Sign in with GameCult');
+    expect(extractSsoLinkClass(html)).toBe(getButtonClass('Primary'));
+    expect(extractSsoLinkClass(html)).not.toBe(getButtonClass('Secondary'));
+    expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('type="submit"');
+    expect(html).not.toContain('>OR<');
+  });
+
+  it('sole m.login.sso with empty identity_providers: [] renders "Sign in with GameCult"', () => {
+    const html = render(<Login />, plain, {}, [{ type: 'm.login.sso', identity_providers: [] }]);
+    expect(html).toContain('Sign in with GameCult');
+    expect(extractSsoLinkClass(html)).toBe(getButtonClass('Primary'));
+  });
+
+  it('uses config.ssoLabel when set and falls back to "Sign in with GameCult" on whitespace', () => {
+    const customHtml = render(<Login />, plain, { ssoLabel: 'Sign in with Acme' }, [
+      { type: 'm.login.sso' },
+    ]);
+    expect(customHtml).toContain('Sign in with Acme');
+    expect(customHtml).not.toContain('Sign in with GameCult');
+
+    const blankHtml = render(<Login />, plain, { ssoLabel: '   ' }, [{ type: 'm.login.sso' }]);
+    expect(blankHtml).toContain('Sign in with GameCult');
+  });
+
+  it('m.login.sso alongside m.login.password renders Secondary/outlined SSO button and keeps OrDivider', () => {
+    const html = render(<Login />, plain, {}, [
+      { type: 'm.login.password' },
+      { type: 'm.login.sso' },
+    ]);
+    expect(html).toContain('Sign in with GameCult');
+    expect(extractSsoLinkClass(html)).toBe(getButtonClass('Secondary'));
+    expect(extractSsoLinkClass(html)).not.toBe(getButtonClass('Primary'));
+    expect(html).toContain('>OR<');
+    expect(html).toContain('type="password"');
+  });
+
+  it('explicit identity_providers renders "Continue with Bifrost" and Primary when sole provider without password', () => {
+    const html = render(<Login />, plain, {}, [
+      { type: 'm.login.sso', identity_providers: [{ id: 'oidc', name: 'Bifrost' }] },
+    ]);
+    expect(html).toContain('Continue with Bifrost');
+    expect(html).not.toContain('Sign in with GameCult');
+    expect(extractSsoLinkClass(html)).toBe(getButtonClass('Primary'));
   });
 });

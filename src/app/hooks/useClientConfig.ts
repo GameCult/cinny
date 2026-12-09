@@ -42,6 +42,9 @@ export type ClientConfig = {
   // service's own registration page (a value, never a route this client invents).
   registration?: RegistrationConfig;
 
+  // Label for the generic SSO button when m.login.sso omits identity_providers. Defaults to "Sign in with GameCult".
+  ssoLabel?: string;
+
   // Web Push to the installed app (src/app/features/push). Off unless all three keys are filled; ships empty.
   push?: PushConfig;
 
