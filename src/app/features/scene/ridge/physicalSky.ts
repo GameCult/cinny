@@ -7,7 +7,6 @@ import { bakeAtmosphere } from './earthAtmosphere';
 import type { Atmosphere } from './earthAtmosphere';
 import { domeSize, renderDome, SUN_RADIUS, sunOnScreen } from './skyDome';
 import type { Dome } from './skyDome';
-import type { Srgb } from './skyColour';
 import { display8, fitDisplay } from './toneMap';
 import type { Display, Fit } from './toneMap';
 import { moonAt } from './nightSky';
@@ -17,6 +16,8 @@ import { windowFor } from './view';
 import type { Camera, View } from './view';
 import { weatherOf } from './weather';
 import type { Weather } from './weather';
+
+export type Srgb = readonly [number, number, number];
 
 export interface PhysicalSky {
   state: FixedSkyState;
@@ -35,6 +36,17 @@ export interface PhysicalSky {
   stops: { top: Srgb; mid: Srgb; horizon: Srgb };
   /** How long the bake took, ms. */
   bakeMs: number;
+}
+
+export interface SkyColours {
+  /** Top of the sky gradient, sRGB 0..255. */
+  top: Srgb;
+  /** Mid-sky band. */
+  mid: Srgb;
+  /** Colour at the horizon. */
+  horizon: Srgb;
+  /** The physical sky this palette was read from; when present the host canvas is painted from it, not from the three stops. */
+  physical?: PhysicalSky;
 }
 
 const CANON = { w: 64, h: 36 };
@@ -113,23 +125,6 @@ export interface SkyPixels {
   sunDisc?: { x: number; y: number; rgb: Srgb; radius: number; alpha: number };
 }
 
-/** The sky for a viewport seen through `camera` (`windowFor(p.view, cssW, cssH).camera`), as a small RGBA grid the host canvas upscales smoothly. */
-export function paintSky(p: PhysicalSky, cssW: number, cssH: number, camera: Camera): SkyPixels {
-  const { w, h } = domeSize(cssW, cssH);
-  const dome = renderDome(p.atm, p.sun, camera, w, h, p.weather.cover, p.night);
-  const data = new Uint8ClampedArray(w * h * 4);
-  const out = [0, 0, 0];
-  const display = p.fit.display;
-  for (let i = 0; i < w * h; i += 1) {
-    display8(dome.hdr[i * 3], dome.hdr[i * 3 + 1], dome.hdr[i * 3 + 2], display, out);
-    data[i * 4] = out[0];
-    data[i * 4 + 1] = out[1];
-    data[i * 4 + 2] = out[2];
-    data[i * 4 + 3] = 255;
-  }
-  return { w, h, data, dome, camera, sunDisc: sunDisc(p, camera) };
-}
-
 const smooth01 = (a: number, b: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -153,4 +148,22 @@ function sunDisc(p: PhysicalSky, camera: Camera): SkyPixels['sunDisc'] {
     radius: (SUN_RADIUS * 180) / Math.PI / camera.vfovDeg,
     alpha,
   };
+}
+
+/** The sky for a viewport seen through `camera` (`windowFor(p.view, cssW, cssH).camera`), as a small RGBA grid the host canvas upscales smoothly. */
+export function paintSky(p: PhysicalSky, cssW: number, cssH: number, camera: Camera): SkyPixels {
+  const { w, h } = domeSize(cssW, cssH);
+  const dome = renderDome(p.atm, p.sun, camera, w, h, p.weather.cover, p.night);
+  const data = new Uint8ClampedArray(w * h * 4);
+  const out = [0, 0, 0];
+  const { display } = p.fit;
+  for (let i = 0; i < w * h; i += 1) {
+    display8(dome.hdr[i * 3], dome.hdr[i * 3 + 1], dome.hdr[i * 3 + 2], display, out);
+    const [r, g, b] = out;
+    data[i * 4] = r;
+    data[i * 4 + 1] = g;
+    data[i * 4 + 2] = b;
+    data[i * 4 + 3] = 255;
+  }
+  return { w, h, data, dome, camera, sunDisc: sunDisc(p, camera) };
 }

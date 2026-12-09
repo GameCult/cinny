@@ -2,7 +2,7 @@
 // script, no per-frame paint). Two tiles of different size and speed read as depth. The streaks wear the sky's own horizon colour, so
 // whatever they lighten stays inside the state's luminance bounds (a streak is a blend of two colours the sky already has).
 import { hash2 } from './noise';
-import type { Srgb } from './skyColour';
+import type { Srgb } from './physicalSky';
 
 export interface RainTile {
   /** Tile edge, canvas px. */

@@ -1,13 +1,11 @@
-import type { Scene, SceneOptions } from '../Scene';
-import { overlayRequested } from '../debugOverlays';
-import { FrameSampler, FrameStats } from './probe';
-import { skyColours, SkyColours, Srgb } from './skyColour';
+import type { SceneTier } from '../tier';
 import { paintSky as paintPhysicalSky } from './physicalSky';
+import type { SkyColours, Srgb } from './physicalSky';
 import { cardArc, cardPose, HFOV_MAX_DEG, offsetRange, SEGMENT_S, sweepArc, windowFor } from './view';
 import type { Camera, CardPose, View } from './view';
 import type { TileCard } from './manifest';
 import { residentTiles } from './ring';
-import { freeze, normalize, poseAt as headingPose, setRange, settledAt, subscribe as onHeading, turnRate } from './heading';
+import { freeze, normalize, poseAt as headingPose, setRange, subscribe as onHeading, turnRate } from './heading';
 import type { Pose } from './heading';
 import { activeAt, drawTwinkle as paintTwinkle, slotsFor, Star } from './stars';
 import { STAR_COUNT } from './nightSkyData';
@@ -17,19 +15,25 @@ import type { NightBodies } from './nightBodies';
 import { drawRainTile, RAIN_TILES } from './rain';
 import type { Arc, Backdrop, LitTile } from './Backdrop';
 
-export type RidgeOptions = Pick<SceneOptions, 'canvas' | 'tier'> & {
-  /** Show the rAF median/p95 readout. Default: the page URL has `?probe=1`, where `debug` allows it. */
-  probe?: boolean;
-  /** The diagnostic overlays may be asked for by URL (debugOverlays.ts). Default: no. */
-  debug?: boolean;
-  /** Each time the readout would update, and once with `still` when the fallback fires. */
-  onProbe?: (s: FrameStats & { still: boolean }) => void;
-  /** The sky's colours; default `skyColours()`, the one function to replace with Void's sun.js. */
+export interface Scene {
+  dispose(): void;
+}
+
+export type RidgeOptions = {
+  canvas: HTMLCanvasElement;
+  tier?: SceneTier;
+  /** The sky's colours; defaults to a twilight gradient when omitted. */
   sky?: SkyColours;
   /** The baked ridge cards by tile, lit for `sky` (`Backdrop.ts`), the arc around the heading already made; none is the sky-only scene (`view.ts` FALLBACK_VIEW). The scene owns it from here and disposes it with itself. */
   backdrop?: Backdrop;
   /** Draw the constellation lines over the stars (a hidden extra, `skyState.ts`); only a night sky shows them. */
   lines?: boolean;
+};
+
+const FALLBACK_SKY: SkyColours = {
+  top: [170, 145, 220],
+  mid: [225, 130, 165],
+  horizon: [240, 150, 80],
 };
 
 const css = (c: Srgb): string => `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -161,36 +165,23 @@ const REISSUE_FRAC = 0.8;
 /** How often the arc of tiles ahead is asked for and the mounted tiles are brought up to date. */
 export const RESIDENCY_MS = 500;
 
-/** Keyframe spacing while an ease runs, ms: fine enough that the straight lines between them are the smoothstep to a pixel. */
-const EASE_KEY_MS = 50;
-/** The instants of a stretch keyed finely up to `easeMs`, then every second to SEGMENT_S: ms from the stretch's start, ascending, ending at the stretch's length. */
-const easeTimes = (easeMs: number): number[] => {
-  const times: number[] = [];
-  for (let ms = 0; ms < easeMs; ms += EASE_KEY_MS) times.push(ms);
-  times.push(easeMs);
-  for (let ms = (Math.floor(easeMs / 1000) + 1) * 1000; ms <= SEGMENT_S * 1000; ms += 1000) times.push(ms);
-  return times;
-};
-
 /**
- * The keyframes of a stretch of motion from `t0` (ms), the transform at each instant from `transformAt`: a keyframe a second for SEGMENT_S seconds, finely
- * keyed while an ease of the heading owner runs, constant under reduced motion. The cards and the sky are keyed by it alike, so they turn together.
+ * The keyframes of a stretch of motion from `t0` (ms), the transform at each instant from `transformAt`: a keyframe a second for SEGMENT_S seconds,
+ * constant under reduced motion. The cards and the sky are keyed by it alike, so they turn together.
  */
 const stretch = (t0: number, frozen: boolean, transformAt: (t: number) => string): Keyframe[] => {
   if (frozen) {
     const at = transformAt(t0);
     return [{ transform: at }, { transform: at }];
   }
-  const easeMs = Math.min(SEGMENT_S * 1000, Math.max(0, settledAt() - t0));
-  if (easeMs > 0) return easeTimes(easeMs).map((ms) => ({ transform: transformAt(t0 + ms), offset: ms / (SEGMENT_S * 1000) }));
   return Array.from({ length: SEGMENT_S + 1 }, (_, n) => ({ transform: transformAt(t0 + n * 1000) }));
 };
 
 /**
- * The ridge scene: same contract as `createScene` ({ login, dispose }, null for "keep the CSS
- * ground"). It draws the sky, the stars, the lit ridge cards when given a `backdrop` (none: the sky alone) and the rain. The scene itself
- * requests no WebGL: the cards arrive lit (`lightCards.ts`, once per scene build) and only 2D contexts are asked of the host canvas. The host canvas holds the baked sky; it and
- * its parent must be positioned, and the canvas should fill the parent.
+ * The ridge scene ({ dispose }, null for "keep the CSS ground"). It draws the sky, the stars, the lit ridge cards when given a `backdrop`
+ * (none: the sky alone) and the rain. The scene itself requests no WebGL: the cards arrive lit (`lightCards.ts`, once per scene build) and
+ * only 2D contexts are asked of the host canvas. The host canvas holds the baked sky; it and its parent must be positioned, and the canvas
+ * should fill the parent.
  */
 export function createRidgeScene(opts: RidgeOptions): Scene | null {
   const tier = opts.tier ?? 'full';
@@ -198,8 +189,7 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
   const canvas = opts.canvas;
   const parent = canvas.parentElement;
   if (!parent) return null;
-  const sky = opts.sky ?? skyColours();
-  const probe = opts.probe ?? overlayRequested('probe', opts.debug === true);
+  const sky = opts.sky ?? FALLBACK_SKY;
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
   let built: Built | undefined;
@@ -207,14 +197,11 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
   let twLast = 0;
   /** Paint a plate's twinkle canvas at t seconds, or clear it (set by the plate the scene is up with). */
   let paintTwinkleOf: (of: Pick<Plate, 'twinkle' | 'stars' | 'ratio'>, t?: number) => void = () => undefined;
-  let still = tier === 'still';
+  const still = tier === 'still';
   let disposed = false;
-  let raf = 0;
-  let readout: HTMLElement | undefined;
   let resizeTimer = 0;
   /** The pose a still shows: taken at its first paint and drawn at every repaint after, tile arrivals included; a resize takes a new one. A still has no clock. */
   let stillPose: Pose | undefined;
-  const sampler = new FrameSampler();
 
   const viewSize = () => {
     const w = canvas.clientWidth || window.innerWidth;
@@ -619,7 +606,7 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
       } else if (!paintSky(canvas, sky, undefined, w, h, makeCanvas).ok) return false;
     }
     if (opts.backdrop) {
-      // The offsets this place and viewport allow, to the one owner of the pose: a rebuild at another size is a new bound, and the view eases from the pose it has.
+      // The offsets this place and viewport allow, to the heading owner: a rebuild clamps directly from the pose it has.
       const { manifest } = opts.backdrop;
       const win = windowFor(manifest.view, w, h);
       setRange((mode, phi) => offsetRange(manifest, win, mode, phi), clock());
@@ -668,76 +655,12 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
     }
   }
 
-  /** Drop the twinkle and the rain, leaving the painted sky as a still image. */
-  const settleToStill = () => {
-    if (still && !built) return;
-    if (!still) stillPose = undefined; // a live scene that flattens freezes the pose it has now
-    still = true;
-    teardown();
-    cancelAnimationFrame(raf);
-    raf = 0;
-    paintStill();
-    report(true);
-  };
-
-  const report = (stillNow: boolean) => {
-    const s = { ...sampler.stats(), still: stillNow };
-    opts.onProbe?.(s);
-    if (readout) {
-      readout.textContent = `ridge · n ${s.n} · median ${s.medianMs.toFixed(
-        1
-      )} ms · p95 ${s.p95Ms.toFixed(1)} ms${stillNow ? ' · STILL' : ''}`;
-    }
-  };
-
-  let sinceReport = 0;
-  const tick = (now: number) => {
-    raf = 0;
-    if (!moving()) return;
-    const full = sampler.push(now);
-    if (full && sampler.slow() && !still) {
-      settleToStill();
-      return;
-    }
-    // After the window the series keeps rolling only for the readout; otherwise the loop ends here.
-    if (full && !probe) return;
-    if (probe && now - sinceReport > 500) {
-      sinceReport = now;
-      report(false);
-    }
-    raf = requestAnimationFrame(tick);
-  };
-
-  const wake = () => {
-    syncPlayState();
-    if (!moving() || raf) return;
-    sampler.reset();
-    raf = requestAnimationFrame(tick);
-  };
-
   // No area yet is not a failure: the resize listener below builds once the host has one.
   if (!build() && !hasNoArea()) return null;
-  if (probe) {
-    readout = document.createElement('div');
-    Object.assign(readout.style, {
-      position: 'absolute',
-      left: '8px',
-      top: '8px',
-      font: '12px monospace',
-      color: '#fff',
-      background: 'rgba(0,0,0,.55)',
-      padding: '2px 6px',
-      borderRadius: '3px',
-      pointerEvents: 'none',
-    });
-    parent.appendChild(readout);
-  }
-  if (still) settleToStill();
-  else wake();
+  if (still) paintStill();
 
   const onVisibility = () => {
-    sampler.reset();
-    wake();
+    syncPlayState();
   };
   /** Make the scene again at the size it has now and settle as it was: after a resize, and after tiles arrive into a still. A burst of either is one rebuild, 250 ms after the last. */
   let freshPose = false;
@@ -746,22 +669,17 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
     clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {
       if (disposed) return;
-      const wasStill = still;
       if (freshPose) {
         // A resize is a new view: a still takes the pose the heading has now and asks for the tiles of it; the arrivals then repaint that pose.
         stillPose = undefined;
-        if (wasStill && opts.backdrop) {
+        if (still && opts.backdrop) {
           const { h } = headingPose(clock());
           opts.backdrop.ensure({ fromDeg: h - HFOV_MAX_DEG / 2, toDeg: h + HFOV_MAX_DEG / 2 }).catch(() => undefined);
         }
       }
       freshPose = false;
       if (!build()) return;
-      if (wasStill) settleToStill();
-      else {
-        sampler.reset();
-        wake();
-      }
+      if (still) paintStill();
     }, 250);
   };
   // A still draws once and has no timer to ask for tiles, so it is told of each one that is made after its paint (the deadline of a scene start leaves the rest of the
@@ -779,13 +697,9 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
   reducedMotion?.addEventListener?.('change', onMotionChange);
 
   return {
-    login() {
-      // No camera to pull back; the sky is the same before and after.
-    },
     dispose() {
       if (disposed) return;
       disposed = true;
-      cancelAnimationFrame(raf);
       offTile?.();
       opts.backdrop?.dispose();
       clearTimeout(resizeTimer);
@@ -793,7 +707,6 @@ export function createRidgeScene(opts: RidgeOptions): Scene | null {
       window.removeEventListener('resize', onResize);
       reducedMotion?.removeEventListener?.('change', onMotionChange);
       teardown();
-      readout?.remove();
     },
   };
 }

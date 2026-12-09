@@ -4,13 +4,58 @@ import { StateEvent } from '../../../types/matrix/room';
 import { useStateEvent } from '../../hooks/useStateEvent';
 import { useMatrixClient } from '../../hooks/useMatrixClient';
 import { useClientConfig } from '../../hooks/useClientConfig';
-import { Album, ZoneEvent, buildAlbums } from './buildAlbums';
-import { isFileZone } from './isFileZone';
-import { mapLimit } from './mapLimit';
-import { Page, readPages } from './readPages';
+import { Album, ZoneEvent, buildAlbums, isFileZone } from './buildAlbums';
 
 const REPLY_FETCHES_IN_FLIGHT = 6;
 const REFRESH_MS = 30_000;
+
+/** One page of a Matrix paginated endpoint: its events and the token for the next page, if any. */
+export type Page<T> = { chunk?: T[]; next_batch?: string };
+
+/** Pages read per endpoint at most, so a runaway zone cannot hold the phone in a loop. */
+export const MAX_PAGES = 20;
+
+/**
+ * Reads every page of an endpoint by following `next_batch`, up to `maxPages`. `truncated` is true
+ * when the cap stopped the read with more still to come, so a caller can say the list is partial.
+ */
+export const readPages = async <T>(
+  fetchPage: (from: string | undefined) => Promise<Page<T>>,
+  maxPages = MAX_PAGES
+): Promise<{ items: T[]; truncated: boolean }> => {
+  const items: T[] = [];
+  let from: string | undefined;
+  for (let n = 0; n < maxPages; n += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const page = await fetchPage(from);
+    items.push(...(page.chunk ?? []));
+    // An empty page ends the read even if a token is returned: a server that keeps handing out
+    // tokens with nothing behind them would otherwise spend every page of the cap.
+    if (!page.next_batch || !page.chunk?.length) return { items, truncated: false };
+    from = page.next_batch;
+  }
+  return { items, truncated: true };
+};
+
+/** Like Promise.all(items.map(fn)) but with at most `limit` calls in flight; result order kept. */
+export const mapLimit = async <T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> => {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      // eslint-disable-next-line no-await-in-loop
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+};
 
 /** True when the room is the file zone: by its create type, or listed in the client config. */
 export const useIsFileZone = (room: Room): boolean => {

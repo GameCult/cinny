@@ -25,7 +25,6 @@ import {
   SoundButton,
   VideoButton,
 } from './Controls';
-import { PhoneHitSpread40 } from '../../styles/PhoneHit.css';
 import { CallEmbed, useCallControlState } from '../../plugins/call';
 import { useResizeObserver } from '../../hooks/useResizeObserver';
 import { stopPropagation } from '../../utils/keyboard';
@@ -170,7 +169,6 @@ export function CallControls({ callEmbed }: CallControlsProps) {
               }
             >
               <IconButton
-                className={PhoneHitSpread40}
                 variant="Surface"
                 fill="Soft"
                 radii="400"

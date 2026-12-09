@@ -1,13 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  LINES_CREDIT,
-  LINES_SOURCE_URL,
-  STARS_CREDIT,
-  STARS_SOURCE_URL,
-  terrainCredit,
-} from './credits';
+import { LINES_CREDIT, STARS_CREDIT, terrainCredit } from './credits';
 import { parseIndex, parseManifest } from './manifest';
 import { wireManifest } from './manifest.fixture';
 
@@ -35,11 +29,7 @@ describe('the terrain credit', () => {
 });
 
 describe('the night sky credits', () => {
-  const data = readFileSync(join(__dirname, 'nightSkyData.ts'), 'utf8');
-  it("name the sources the generated data's header names, with their licences", () => {
-    expect(data).toContain(STARS_SOURCE_URL);
-    expect(data).toContain(LINES_SOURCE_URL);
-    expect(data).toMatch(/BSD-3-Clause/);
+  it('name the star catalogue and constellation lines sources with their licences', () => {
     expect(STARS_CREDIT).toMatch(/Yale Bright Star Catalogue.*public domain/);
     expect(LINES_CREDIT).toMatch(/Olaf Frohn.*BSD-3-Clause/);
   });

@@ -1,7 +1,6 @@
 import React, { KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, IconButton, Icons } from 'folds';
 import FocusTrap from 'focus-trap-react';
-import { PhoneHit } from '../../../styles/PhoneHit.css';
 import { useRidgeManifest, useSceneViewState } from '../../../hooks/useSceneView';
 import { closeSceneView, setSubmenu } from '../sceneView';
 import type { Submenu } from '../sceneView';
@@ -23,7 +22,7 @@ export const SUBMENUS: ReadonlyArray<{ id: Submenu; label: string; icon: IconSrc
   { id: 'place', label: 'Place', icon: Icons.Pin },
 ];
 
-/** One icon of the rail: 44 px to tap on a phone (PhoneHit). */
+/** One icon of the rail. */
 function RailButton({
   label,
   icon,
@@ -42,7 +41,6 @@ function RailButton({
   return (
     <IconButton
       ref={buttonRef}
-      className={PhoneHit}
       variant="Background"
       aria-label={label}
       title={label}

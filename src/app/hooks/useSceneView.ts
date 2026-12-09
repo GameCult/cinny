@@ -55,7 +55,7 @@ export function usePlaceList(): PlaceListing[] | undefined {
 /** The manifest of the place being drawn (the viewer's choice, else the config's, else the index's default: skyPlace.ts) when the ridge scene is on and it has loaded (memoised by `loadManifest`, so this fetches nothing the scene did not). */
 export function useRidgeManifest(): RidgeManifest | undefined {
   const config = useClientConfig().backgroundScene;
-  const ridgeOn = !!config && config.style !== 'raymarch';
+  const ridgeOn = !!config;
   const choice = usePlaceChoice();
   const [manifest, setManifest] = useState<RidgeManifest>();
   useEffect(() => {

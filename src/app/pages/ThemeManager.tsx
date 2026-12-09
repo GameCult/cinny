@@ -10,8 +10,6 @@ import {
 } from '../hooks/useTheme';
 import { useSetting } from '../state/hooks/settings';
 import { settingsAtom } from '../state/settings';
-import { labelInk } from '../features/scene/skyInk';
-import { SKY_LABEL_INK } from '../features/scene/skyLabelInk';
 
 export function UnAuthRouteThemeManager() {
   // Signed-out pages are Midnight Sky unless the sky state picks otherwise; they ignore the
@@ -31,17 +29,6 @@ export function AuthRouteThemeManager({ children }: { children: ReactNode }) {
   const activeTheme = useActiveTheme();
   const [monochromeMode] = useSetting(settingsAtom, 'monochromeMode');
   const skyInk = useSceneInk();
-  const labels = skyInk && labelInk(skyInk);
-
-  // The sky's label ink where it differs from the theme's (skyInk.ts); unset, the theme's ink stands.
-  useEffect(() => {
-    const root = document.documentElement;
-    if (labels) root.style.setProperty(SKY_LABEL_INK, labels);
-    else root.style.removeProperty(SKY_LABEL_INK);
-    return () => {
-      root.style.removeProperty(SKY_LABEL_INK);
-    };
-  }, [labels]);
 
   useEffect(() => {
     document.body.className = '';

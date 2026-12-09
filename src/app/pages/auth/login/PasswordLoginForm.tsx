@@ -41,7 +41,6 @@ import { getResetPasswordPath } from '../../pathUtils';
 import { stopPropagation } from '../../../utils/keyboard';
 import { useSoftLogout, withSoftLogoutDevice } from '../../../state/softLogout';
 import { useMasAccountUrl } from '../masAccount';
-import { PhoneHit } from '../../../styles/PhoneHit.css';
 
 function UsernameHint({ server }: { server: string }) {
   const [anchor, setAnchor] = useState<RectCords>();
@@ -97,7 +96,6 @@ function UsernameHint({ server }: { server: string }) {
       }
     >
       <IconButton
-        className={PhoneHit}
         tabIndex={-1}
         onClick={handleOpenMenu}
         type="button"

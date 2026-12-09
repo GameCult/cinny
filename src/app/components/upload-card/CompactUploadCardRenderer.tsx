@@ -7,7 +7,6 @@ import { TUploadContent } from '../../utils/matrix';
 import { bytesToSize, getFileTypeIcon } from '../../utils/common';
 import { useMediaConfig } from '../../hooks/useMediaConfig';
 import { UploadFailureNote } from './UploadFailureNote';
-import { PhoneHitSpread28 } from '../../styles/PhoneHit.css';
 
 type CompactUploadCardRendererProps = {
   isEncrypted?: boolean;
@@ -65,7 +64,6 @@ export function CompactUploadCardRenderer({
             </Chip>
           )}
           <IconButton
-            className={PhoneHitSpread28}
             onClick={removeUpload}
             aria-label="Cancel Upload"
             variant="SurfaceVariant"

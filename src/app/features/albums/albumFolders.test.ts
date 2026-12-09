@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAlbums } from './buildAlbums';
 import type { Album, ZoneEvent } from './buildAlbums';
 import { folderOf, listFolder, splitPath, titleIn } from './albumFolders';
-import { DEFAULT_TITLE, sendShareSet } from './shareSet';
+import { DEFAULT_TITLE, sendShareSet } from './shareUpload';
 
 const album = (id: string, title: string, ts = 1): Album => ({
   id,

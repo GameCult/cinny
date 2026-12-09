@@ -50,7 +50,6 @@ import { useMessageLayoutItems } from '../../../hooks/useMessageLayout';
 import { useMessageSpacingItems } from '../../../hooks/useMessageSpacing';
 import { useDateFormatItems } from '../../../hooks/useDateFormat';
 import { SequenceCardStyle } from '../styles.css';
-import { PhoneHit } from '../../../styles/PhoneHit.css';
 
 type ThemeSelectorProps = {
   themeNames: Record<string, string>;
@@ -496,7 +495,6 @@ function DateHint({ hasChanges, handleReset }: DateHintProps) {
     >
       {hasChanges ? (
         <IconButton
-          className={PhoneHit}
           tabIndex={-1}
           onClick={handleReset}
           type="reset"
@@ -508,7 +506,6 @@ function DateHint({ hasChanges, handleReset }: DateHintProps) {
         </IconButton>
       ) : (
         <IconButton
-          className={PhoneHit}
           tabIndex={-1}
           onClick={handleOpenMenu}
           type="button"
@@ -1016,7 +1013,7 @@ export function General({ requestClose }: GeneralProps) {
             </Text>
           </Box>
           <Box shrink="No">
-            <IconButton className={PhoneHit} onClick={requestClose} variant="Surface">
+            <IconButton onClick={requestClose} variant="Surface">
               <Icon src={Icons.Cross} />
             </IconButton>
           </Box>

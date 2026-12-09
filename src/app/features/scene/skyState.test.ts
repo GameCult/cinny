@@ -7,7 +7,6 @@ import type { SkyChoice } from './ridge/skyMoment';
 
 type Mod = typeof import('./skyState');
 const VIENNA = FALLBACK_VIEW.place;
-const OLD_KEY = 'ratatoskr.skyState';
 const noon: SkyChoice = { kind: 'named', id: 'noon' };
 const dusk: SkyChoice = { kind: 'named', id: 'dusk' };
 const night: SkyChoice = { kind: 'named', id: 'night' };
@@ -73,35 +72,6 @@ describe('persistence', () => {
     expect((await fresh()).getSkyChoice()).toEqual(auto);
   });
 
-  it.each([
-    ['auto', auto],
-    ['day', noon],
-    ['dusk', dusk],
-    ['night', night],
-  ] as const)('migrates the old key %s to %j once, and removes it', async (old, want) => {
-    storage.data.set(OLD_KEY, old);
-    const m = await fresh();
-    expect(m.getSkyChoice()).toEqual(want);
-    expect(storage.data.has(OLD_KEY)).toBe(false);
-    expect(JSON.parse(storage.data.get(SKY_CHOICE_KEY) as string)).toEqual(want);
-    m.setSkyChoice(dusk);
-    expect(storage.data.has(OLD_KEY)).toBe(false);
-    expect((await fresh()).getSkyChoice()).toEqual(dusk);
-  });
-
-  it.each(['noon', 'NIGHT', '', '"night"', 'null'])('ignores the old key holding %j, and removes it', async (old) => {
-    storage.data.set(OLD_KEY, old);
-    expect((await fresh()).getSkyChoice()).toEqual(auto);
-    expect(storage.data.has(OLD_KEY)).toBe(false);
-  });
-
-  it('the new key wins over a stale old one', async () => {
-    storage.data.set(OLD_KEY, 'night');
-    storage.data.set(SKY_CHOICE_KEY, JSON.stringify(dusk));
-    expect((await fresh()).getSkyChoice()).toEqual(dusk);
-    expect(storage.data.has(OLD_KEY)).toBe(false);
-  });
-
   it('keeps the pick for the page load when storage is refused', async () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {
@@ -118,36 +88,6 @@ describe('persistence', () => {
     expect(m.getSkyChoice()).toEqual(auto);
     m.setSkyChoice(night);
     expect(m.getSkyChoice()).toEqual(night);
-  });
-
-  it('migrates an old pick even when the new key cannot be written: the pick holds for the page load, the old key stays', async () => {
-    storage.data.set(OLD_KEY, 'day');
-    vi.stubGlobal('localStorage', {
-      ...storage,
-      setItem: () => {
-        throw new Error('denied');
-      },
-    });
-    expect((await fresh()).getSkyChoice()).toEqual(noon);
-    expect(storage.data.has(OLD_KEY)).toBe(true);
-  });
-
-  it('writes the new key before it removes the old one', async () => {
-    storage.data.set(OLD_KEY, 'dusk');
-    const order: string[] = [];
-    vi.stubGlobal('localStorage', {
-      ...storage,
-      setItem: (k: string, v: string) => {
-        order.push(`set ${k}`);
-        storage.data.set(k, v);
-      },
-      removeItem: (k: string) => {
-        order.push(`remove ${k}`);
-        storage.data.delete(k);
-      },
-    });
-    expect((await fresh()).getSkyChoice()).toEqual(dusk);
-    expect(order).toEqual([`set ${SKY_CHOICE_KEY}`, `remove ${OLD_KEY}`]);
   });
 
   it('persists a set choice under one key and reads it back after a reload', async () => {

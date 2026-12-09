@@ -19,8 +19,7 @@
     "basename": "/"
   },
   "backgroundScene": {
-    "tier": "full",
-    "style": "ridge"
+    "tier": "full"
   },
   "dings": {
     "enabled": false

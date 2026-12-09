@@ -1,6 +1,5 @@
 import React from 'react';
 import { Icon, IconButton, Icons } from 'folds';
-import { PhoneHit } from '../../styles/PhoneHit.css';
 import { useSceneViewOffered } from '../../hooks/useSceneView';
 import { loadSceneView, openSceneView } from './sceneView';
 
@@ -17,7 +16,6 @@ export function SceneViewEntry() {
   };
   return (
     <IconButton
-      className={PhoneHit}
       variant="Background"
       aria-label="Scene view"
       title="Scene view"

@@ -14,7 +14,8 @@ const captured = vi.hoisted(() => ({
   titles: [] as string[],
 }));
 
-vi.mock('./shareController', () => ({
+vi.mock('./shareUpload', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./shareUpload')>()),
   createShareController: (deps: {
     run: NonNullable<typeof captured.run>;
     maxBytes: NonNullable<typeof captured.maxBytes>;
@@ -30,9 +31,6 @@ vi.mock('./shareController', () => ({
       cancel: () => undefined,
     };
   },
-}));
-vi.mock('./shareSet', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./shareSet')>()),
   sendShareSet: async (_port: unknown, into: string | { albumId: string; lastId: string }) => {
     captured.titles.push(typeof into === 'string' ? into : `into:${into.albumId}@${into.lastId}`);
     return { albumId: '$a', sent: 0, failed: [], failedAt: [] };

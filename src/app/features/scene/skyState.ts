@@ -34,32 +34,8 @@ export function parseSkyChoice(raw: unknown): SkyChoice | undefined {
 
 const same = (a: SkyChoice, b: SkyChoice): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-// The old sky menu once held Auto, Day, Dusk and Night under another key. It is read once, here, and removed: Day became Noon.
-const OLD_KEY = 'ratatoskr.skyState';
-const FROM_OLD = new Map<string, SkyChoice>([
-  ['auto', AUTO],
-  ['day', { kind: 'named', id: 'noon' }],
-  ['dusk', { kind: 'named', id: 'dusk' }],
-  ['night', { kind: 'named', id: 'night' }],
-]);
-
 function load(): SkyChoice {
   try {
-    const old = localStorage.getItem(OLD_KEY);
-    if (old !== null) {
-      const migrated = FROM_OLD.get(old);
-      if (migrated && localStorage.getItem(SKY_CHOICE_KEY) === null) {
-        try {
-          // The new key first: a refusal leaves the old one in place, and the pick holds for this page load.
-          localStorage.setItem(SKY_CHOICE_KEY, JSON.stringify(migrated));
-        } catch {
-          return migrated;
-        }
-        localStorage.removeItem(OLD_KEY);
-        return migrated;
-      }
-      localStorage.removeItem(OLD_KEY);
-    }
     const stored = localStorage.getItem(SKY_CHOICE_KEY);
     return (stored !== null && parseSkyChoice(JSON.parse(stored))) || AUTO;
   } catch {

@@ -37,10 +37,11 @@ export const openCount = (
   unverified: ReadonlySet<string> | undefined
 ): number => (unverified ? buildDesk(list, unverified).counts.open : 0);
 
-/** A Mind's desk, pinned at the top of its navigator group: always there, with the open count when there is one. */
+/** A Mind's desk, pinned at the top of its navigator group when a desk source exists. */
 export function DeskEntry({ mind }: { mind: string }) {
   const list = useMemo(() => deskFor(mind), [mind]);
   const unverified = useUnverified(list);
+  if (!list) return null;
   // The same count the desk page shows; until the hash check lands there is no count to show.
   return <DeskLink mind={mind} open={openCount(list, unverified)} />;
 }

@@ -2,7 +2,6 @@ import React, { useEffect, useRef } from 'react';
 import { Box, Icon, IconButton, Icons, Text } from 'folds';
 import { useDrawnPlace, useSkyChoice, useSkyMinute } from '../../../hooks/useSkyState';
 import { usePlaceList } from '../../../hooks/useSceneView';
-import { PhoneHit } from '../../../styles/PhoneHit.css';
 import { LINES_CREDIT, STARS_CREDIT, terrainCredit } from '../ridge/credits';
 import type { RidgeManifest, PlaceListing } from '../ridge/manifest';
 import { localMinutes, momentFor } from '../ridge/skyMoment';
@@ -74,7 +73,6 @@ export function PlaceCarousel({
   return (
     <Box className={css.Carousel} role="group" aria-label="Places" aria-roledescription="carousel">
       <IconButton
-        className={PhoneHit}
         variant="Background"
         size="300"
         aria-label="Previous place"
@@ -110,7 +108,6 @@ export function PlaceCarousel({
         ))}
       </div>
       <IconButton
-        className={PhoneHit}
         variant="Background"
         size="300"
         aria-label="Next place"

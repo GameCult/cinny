@@ -1,14 +1,12 @@
 """Ridge backdrop export: bake a place with ridge.py and write its K+1 G-buffer cards as 32 azimuth tiles each (colour + geometry WebP per card per tile), a manifest v3 and the index.
 
   python3 -I scripts/ridge-bake/export.py <place-id> --tiles DIR --out public/ridge/ [--work DIR] [--sheet contact.png]
-  python3 -I scripts/ridge-bake/export.py --write-schema          (rewrites ridge-bake.schema.json from SCHEMA below)
 
-The runtime reads manifest.json (SCHEMA is its contract) and nothing else about the bake.  The ring is the whole 360 degrees (ruling ridge-camera-full-ring), absolute compass, column 0 = north, cut into TILES tiles of TILE_W columns plus an APRON of real neighbour
+The runtime reads manifest.json and nothing else about the bake.  The ring is the whole 360 degrees (ruling ridge-camera-full-ring), absolute compass, column 0 = north, cut into TILES tiles of TILE_W columns plus an APRON of real neighbour
 columns each side; the bake holds no camera: it ships each card tile's distance_m and camera.r_max_m, the largest offset the per-card linear slide can take (ruling ridge-offset-range-fit); the client lights the cards itself (ruling ridge-cards-runtime-lit).
-The pure parts (budget, bake_id, index, schema check) import no baker; bake_place imports ridge, which needs RIDGE_TILES and RIDGE_WORK (main sets them from --tiles / --work), and so do pack, validate_manifest and write_bake, which read ridge's NEAR_CLIP_M and GROUND_ROWS_MIN."""
+The pure parts (budget, bake_id, index) import no baker; bake_place imports ridge, which needs RIDGE_TILES and RIDGE_WORK (main sets them from --tiles / --work), and so do pack, validate_manifest and write_bake, which read ridge's NEAR_CLIP_M and GROUND_ROWS_MIN."""
 import os, sys, json, math, shutil, hashlib, argparse, tempfile
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from refusal import Refusal
@@ -39,57 +37,14 @@ ATTRIBUTION = dict(
     dem_source='Copernicus DEM GLO-30 (30 m)',
     url='https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model')
 
-# ------------------------------------------------------------------------------------ schema (the one dict the schema file and the validator both come from)
-_num, _int, _str = {'type': 'number'}, {'type': 'integer'}, {'type': 'string'}
-_numnull = {'type': ['number', 'null']}
-_tz = {'type': 'string', 'format': 'iana-tz'}   # an IANA zone the system knows, as ridge.load_preset requires; validate() checks it
-def _obj(**props): return {'type': 'object', 'required': list(props), 'additionalProperties': False, 'properties': props}
-def _objnull(**props): return dict(_obj(**props), type=['object', 'null'])
-_file = _obj(file=_str, bytes=_int)
-SCHEMA = {'$schema': 'https://json-schema.org/draft/2020-12/schema', 'title': 'ridge-bake manifest v3 and index v1', '$defs': {
-    'manifest': _obj(schema={'const': 3}, baker_version=_int, bake_id=_str,
-        place=_obj(id=_str, name=_str, lat=_num, lon=_num, altitude_km=_num, eye_m=_num, tz=_tz),
-        view=_obj(look_az_deg=_num, ring_w={'const': RING_W}, tile_w={'const': TILE_W}, tiles={'const': TILES}, apron={'const': APRON}, plane_h=_int, px_per_deg_h=_num, px_per_deg_v=_num, exaggeration=_num, horizon_row=_num, sky_row=_num, near_row=_num),
-        curvature=_obj(r_earth_m=_num, k_ref=_num),
-        encoding=_obj(log_d_min=_num, log_d_max=_num, normal={'const': 'rt8'}),
-        camera=dict(_obj(r_max_m=_num, r_max_forward_m=_num), description="r_max_m (every camera angle on its circle) and r_max_forward_m (the camera on its heading) are the offsets up to which the linear slide holds (the fit error at most FIT_PX_MAX card px) for the NEAREST solid terrain (at or beyond the near clip, ridge.NEAR_CLIP_M, 500 m) that each card draws in each tile, not for the tile's median distance_m; a tile whose card 0 draws only near ground (under the clip) is slid at the clip distance (its distance_m) and binds at 500 m. The ground under the clip is drawn by card 0 from the near march and is otherwise not measured."),
-        cards={'type': 'array', 'minItems': 1, 'maxItems': MAX_CARDS, 'items': _obj(near_m=_numnull, far_m=_numnull),
-            'description': "nearest first; the runtime paints the list last to first.  near_m and far_m are the median seam depths over the ring, null at the ends."},
-        tiles={'type': 'array', 'minItems': TILES, 'maxItems': TILES, 'items': {'type': 'array', 'minItems': 1, 'maxItems': MAX_CARDS, 'items': _objnull(top=_int, h=_int, distance_m=_num, colour=_file, geometry=_file)},
-            'description': "tiles[t][i] is card i in tile t, or null where the card holds nothing in that tile (the client takes its distance from the neighbouring tiles).  Tile t owns the ring columns [tile_w t, tile_w (t + 1)), column c at azimuth (c + 0.5) / ring_w x 360, 0 = north; its files hold [tile_w t - apron, tile_w (t + 1) + apron), wrapping at the ring's end, and are tile_w + 2 apron columns wide.  top and h place the card's band back at its rows of the frame; distance_m = exp(median ln d) of the card's solid pixels in the tile that are neither wall nor near ground, under the near clip (the interior tile_w columns); a tile whose card draws only near ground gets the clip distance."},
-        bytes=_int,
-        attribution=_obj(credit_line=_str, licence=_str, dem_source=_str, url=_str)),
-    'index': _obj(schema={'const': 1}, default=_str, places={'type': 'object', 'additionalProperties': _str})}}
 def tile_file(i, t, kind): return f'card-{i}-t{t:02d}-{kind}.webp'
 
-def validate(x, s, path='$'):
-    """The subset of JSON Schema SCHEMA uses; raises Refusal naming the path."""
-    if '$ref' in s: return validate(x, SCHEMA['$defs'][s['$ref'].split('/')[-1]], path)
-    tys = s.get('type'); tys = [tys] if isinstance(tys, str) else tys; py = {'object': dict, 'array': list, 'string': str, 'number': (int, float), 'integer': int, 'null': type(None)}
-    if tys and not any(isinstance(x, py[t]) and not (isinstance(x, bool) and t != 'null') for t in tys): raise Refusal(f'{path}: not a {"/".join(tys)}')
-    if s.get('format') == 'iana-tz':
-        try: ZoneInfo(x)
-        except (ZoneInfoNotFoundError, ValueError, OSError): raise Refusal(f'{path}: {x!r} is not a time zone the system knows')
-    if 'const' in s and x != s['const']: raise Refusal(f"{path}: must be {s['const']!r}")
-    if 'enum' in s and x not in s['enum']: raise Refusal(f'{path}: not one of {s["enum"]}')
-    if 'maximum' in s and x > s['maximum']: raise Refusal(f'{path}: above {s["maximum"]}')
-    if isinstance(x, list):
-        if not s.get('minItems', 0) <= len(x) <= s.get('maxItems', 1 << 30): raise Refusal(f'{path}: wrong length')
-        for i, v in enumerate(x): validate(v, s['items'], f'{path}[{i}]')
-    if isinstance(x, dict):
-        props = s.get('properties', {}); extra = s.get('additionalProperties', True)
-        for k in s.get('required', []):
-            if k not in x: raise Refusal(f'{path}: missing {k}')
-        for k, v in x.items():
-            if k in props: validate(v, props[k], f'{path}.{k}')
-            elif extra is False: raise Refusal(f'{path}: extra key {k}')
-            elif isinstance(extra, dict): validate(v, extra, f'{path}.{k}')
-
 def validate_manifest(m):
-    """The schema plus what it cannot say: the plane keeps ridge.GROUND_ROWS_MIN rows under the horizon, every tile lists one entry per card, every card holds something in some tile, each file is named for its card and tile, bytes is the sum of the files."""
+    """Check the baked manifest's structural invariants: the plane keeps ridge.GROUND_ROWS_MIN rows under the horizon, there are TILES tiles of one entry per card, every card holds something in some tile, each file is named for its card and tile, bytes is the sum of the files."""
     import ridge
-    validate(m, SCHEMA['$defs']['manifest']); k = len(m['cards']); v = m['view']
+    k = len(m['cards']); v = m['view']
     if v['plane_h'] - v['horizon_row'] < ridge.GROUND_ROWS_MIN - 1e-6: raise Refusal(f"$.view: {v['plane_h'] - v['horizon_row']:.1f} rows under the horizon, below the {ridge.GROUND_ROWS_MIN} the runtime needs (ridge.GROUND_ROWS_MIN)")
+    if len(m['tiles']) != TILES: raise Refusal(f"$.tiles: {len(m['tiles'])} tiles, expected {TILES}")
     for t, row in enumerate(m['tiles']):
         if len(row) != k: raise Refusal(f'$.tiles[{t}]: {len(row)} entries for {k} cards')
         for i, e in enumerate(row):
@@ -226,7 +181,6 @@ def write_bake(out, place, view, meta, packed, opaque, default=None):
     (tmp / 'manifest.json').write_bytes(text.encode('utf-8'))   # bytes, so the platform's newline cannot move the file under its id
     idx_path = out / 'index.json'; idx = json.loads(idx_path.read_text()) if idx_path.exists() else dict(schema=1, default=place['id'], places={})
     old = idx['places'].get(place['id']); idx['places'][place['id']] = name; idx['default'] = default or (idx['default'] if idx['default'] in idx['places'] else place['id'])
-    validate(idx, SCHEMA['$defs']['index'])
     if dest.exists(): shutil.rmtree(dest)
     os.rename(tmp, dest); (out / '.index.tmp').write_bytes((json.dumps(idx, indent=1) + '\n').encode('utf-8')); os.replace(out / '.index.tmp', idx_path)
     if old and old != name: shutil.rmtree(out / old, ignore_errors=True)
@@ -300,10 +254,8 @@ def sheet(bake):
     return bytes(imagecodecs.png_encode(u8(np.concatenate([bounds(q(comp))] + [bounds(q(p)) for p in panels] + [bounds(depth)], 0))))
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0]); ap.add_argument('place', nargs='?'); ap.add_argument('--tiles'); ap.add_argument('--out'); ap.add_argument('--work'); ap.add_argument('--sheet'); ap.add_argument('--write-schema', action='store_true')
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0]); ap.add_argument('place'); ap.add_argument('--tiles', required=True); ap.add_argument('--out', required=True); ap.add_argument('--work'); ap.add_argument('--sheet')
     a = ap.parse_args(argv)
-    if a.write_schema: (HERE / 'ridge-bake.schema.json').write_bytes((json.dumps(SCHEMA, indent=1, ensure_ascii=False) + '\n').encode('utf-8')); return 0
-    if not (a.place and a.tiles and a.out): ap.error('place, --tiles and --out are required')
     os.environ['RIDGE_TILES'] = a.tiles; os.environ['RIDGE_WORK'] = a.work or os.path.join(os.environ.get('TMPDIR', tempfile.gettempdir()), 'ridge-bake-work'); os.makedirs(os.environ['RIDGE_WORK'], exist_ok=True)
     bake = bake_place(a.place)
     if a.sheet: Path(a.sheet).write_bytes(sheet(bake))

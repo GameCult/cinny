@@ -2,10 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decodeNormal,
   DEFAULT_LOOK,
-  PHYSICAL_LOOK,
   celShade,
   celLevels,
-  FRAGMENT,
   createLighter,
   lightingOf,
   ringAzimuth,
@@ -19,7 +17,7 @@ import type { RidgeLook } from './lightCards';
 import { parseManifest } from './manifest';
 import { wireManifest } from './manifest.fixture';
 import type { PhysicalSky } from './physicalSky';
-import { ACES_FIT, ACES_IN, ACES_OUT, BLACK_LIFT, makeCurve } from './toneMap';
+import { BLACK_LIFT, makeCurve } from './toneMap';
 
 const manifest = parseManifest(wireManifest(), '/d/');
 const RAD = Math.PI / 180;
@@ -80,10 +78,6 @@ describe('the wall code', () => {
     if (!steep.wall) expect(Math.hypot(...steep.n)).toBeCloseTo(1, 1);
     expect(0.998).toBeLessThan(WALL_RT2);
     expect(2).toBeGreaterThan(WALL_RT2);
-  });
-
-  it('the shader carries the same threshold', () => {
-    expect(FRAGMENT).toContain(`const float WALL_RT2 = ${WALL_RT2};`);
   });
 });
 
@@ -159,41 +153,6 @@ describe('the lighting inputs', () => {
     expect(mid).toBeGreaterThan(0.999);
     expect(texel(0, above)[1]).toBeLessThan(mid);
     expect(texel(sunI + 160, above)[1]).toBeLessThan(-0.9);
-  });
-});
-
-describe('the ring in the shader', () => {
-  it('reads the sun and the sky by the column of the ring, not of the file, and wraps at the ends', () => {
-    expect(FRAGMENT).toContain('int col = ((uCol0 + p.x) % uRingW + uRingW) % uRingW;');
-    expect(FRAGMENT).toContain('texelFetch(uSun, ivec2(col, 0), 0)');
-    expect(FRAGMENT).toContain('(float(col) + 0.5) / float(uRingW)');
-    expect(FRAGMENT).toContain('(int(b.x) % w + w) % w'); // the sky table wraps in azimuth
-  });
-  it('gives the ground noise the ground point, so it is the same at ring column 0 and column 6400', () => {
-    // The noise coordinate is dist x (sin psi, cos psi) with psi from the wrapped column: sin and cos of 0 and of a whole turn are one point.
-    expect(FRAGMENT).toContain('vec2 world = vec2(sin(psi), cos(psi)) * dist;');
-    expect(FRAGMENT).toContain('float psi = (float(col) + 0.5) / float(uRingW) * 2.0 * PI;');
-    expect(FRAGMENT).not.toContain("uRadPerPx");
-    const at = (col: number, w: number) => {
-      const psi = ((((col % w) + w) % w) + 0.5) / w * 2 * Math.PI;
-      return [Math.sin(psi), Math.cos(psi)];
-    };
-    expect(at(6400, 6400)[0]).toBeCloseTo(at(0, 6400)[0], 12);
-    expect(at(6400, 6400)[1]).toBeCloseTo(at(0, 6400)[1], 12);
-  });
-});
-
-describe('the display of the shader', () => {
-  const g = (n: number) => (Number.isInteger(n) ? `${n}.0` : String(n));
-  it("writes toneMap.ts's ACES matrices and fit into the source", () => {
-    ACES_IN.forEach((row, i) =>
-      expect(FRAGMENT).toContain(`const vec3 IN_R${i} = vec3(${row.map(g).join(', ')});`)
-    );
-    ACES_OUT.forEach((row, i) =>
-      expect(FRAGMENT).toContain(`const vec3 OUT_R${i} = vec3(${row.map(g).join(', ')});`)
-    );
-    expect(FRAGMENT).toContain(`vec3(${g(ACES_FIT[0])}, ${g(ACES_FIT[1])}, 0.0)`);
-    expect(FRAGMENT).toContain(`vec3(${g(ACES_FIT[2])}, ${g(ACES_FIT[3])}, ${g(ACES_FIT[4])})`);
   });
 });
 
@@ -276,33 +235,22 @@ describe('the look reaches the shader', () => {
     expect(u.uInkKeep[0]).toBe(1);
   });
 
-  it('carries the art-pass axes: relief, fixed light, tint, tone, ink scale, noise', () => {
+  it('carries the art-pass axes: near warm, ink scale, ground noise, cloud shadows', () => {
     const u = run({
-      reliefWeight: 0.15,
-      reliefLight: { mix: 1, azimuthDeg: 0, elevationDeg: 90 },
-      hazeTint: [0, 0.1, 0.3],
       nearWarm: 0.5,
-      contrastByDistance: 1.5,
-      cardToneStep: 0.2,
-      cardGradient: 0.3,
       inkScale: 0,
       groundNoise: 0.4,
       cloudShadows: 0.6,
     });
-    expect(u.uRelief).toEqual([0.15, 1]);
-    expect(u.uFixedLight[2]).toBeCloseTo(1, 12); // a light straight up
-    expect(u.uHazeTint).toEqual([0, 0.1, 0.3]);
-    expect(u.uDist).toEqual([0.5, 1.5]);
-    expect(u.uCard).toEqual([1, 0.3]); // a single card sits at the centre of the tone steps
+    expect(u.uNearWarm).toEqual([0.5]);
     expect(u.uInkScale).toEqual([0]);
     expect(u.uGround).toEqual([0.4, 0.6]);
   });
 
-  it('scales the haze optical depth and the ambient light, and moves the sun cut-off', () => {
+  it('scales the haze optical depth and moves the sun cut-off', () => {
     const base = run();
-    const look = run({ hazeScale: 2 * DEFAULT_LOOK.hazeScale, ambientScale: 0.5 });
+    const look = run({ hazeScale: 2 * DEFAULT_LOOK.hazeScale });
     look.uExt.forEach((e, k) => expect(e).toBeCloseTo(2 * base.uExt[k], 12));
-    expect(look.uAmbient[2]).toBeCloseTo(0.15, 6); // plus the airglow's ambient
     expect(
       lightingOf(manifest, sky30(), { ...DEFAULT_LOOK, sunCutoffDeg: 45 }).key.direct
     ).toEqual([0, 0, 0]);
@@ -368,13 +316,13 @@ describe('night key light', () => {
 });
 
 describe('cel shading', () => {
-  const sweep = (bands: number, softness: number, levels?: number[]) => {
+  const sweep = (bands: number, softness: number) => {
     const out = new Set<number>();
     for (let i = -20; i <= 100; i += 1) {
       const x = i / 100;
       // away from the band edges (i / bands), where a softened edge is between two levels
       if (Array.from({ length: bands }, (_, k) => k / bands).some((e) => e > 0 && Math.abs(x - e) <= softness / 2 + 1e-9)) continue;
-      out.add(Math.round(celShade(x, bands, softness, levels) * 1e9));
+      out.add(Math.round(celShade(x, bands, softness) * 1e9));
     }
     return out;
   };
@@ -395,15 +343,8 @@ describe('cel shading', () => {
     expect(celShade(-0.5, 3, 0)).toBe(0);
     expect(celShade(1, 3, 0)).toBe(1);
   });
-  it('takes the band levels it is given', () => {
-    expect(celLevels(3, [0.2, 0.5, 0.9]).slice(0, 3)).toEqual([0.2, 0.5, 0.9]);
-    expect(celShade(0.9, 3, 0, [0.2, 0.5, 0.9])).toBe(0.9);
-    expect(celShade(-1, 3, 0, [0.2, 0.5, 0.9])).toBe(0.2);
-  });
-  it('is on in the default look and off in the physical one; the shader carries the ramp', () => {
-    expect(DEFAULT_LOOK.celBands).toBeGreaterThan(0);
-    expect(PHYSICAL_LOOK.celBands).toBe(0);
-    expect(FRAGMENT).toContain('float cel(float x)');
-    expect(FRAGMENT).toContain('uBandLevels[6]');
+  it('computes evenly spaced levels and uses cel3 in the default look', () => {
+    expect(celLevels(3).slice(0, 3)).toEqual([0, 0.5, 1]);
+    expect(DEFAULT_LOOK.celBands).toBe(3);
   });
 });

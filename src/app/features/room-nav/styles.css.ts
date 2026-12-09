@@ -1,7 +1,6 @@
 import { style } from '@vanilla-extract/css';
 import { config } from 'folds';
 import { surfaceInk } from '../scene/sceneShell.css';
-import { skyLabelInk } from '../scene/skyLabelInk';
 import { NAV_ICON_REST_OPACITY } from '../../components/nav/styles.css';
 import { PHONE_GLYPHS } from '../../../phoneGlyph.css';
 
@@ -23,7 +22,7 @@ export const CategoryButton = style({
           borderRadius: 0,
         },
         ':root[data-scene] &&': {
-          color: skyLabelInk('inherit'),
+          color: 'inherit',
           textShadow: `0 0 3px ${surfaceInk}, 0 0 8px ${surfaceInk}`,
           filter: `drop-shadow(0 0 3px ${surfaceInk})`,
         },

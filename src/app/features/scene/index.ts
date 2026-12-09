@@ -1,26 +1,26 @@
-import type { Scene, SceneOptions } from './Scene';
+import type { Scene } from './ridge/Ridge';
 import { BackgroundSceneConfig, Capabilities, SceneTier, resolveTier } from './tier';
-import { debugOverlaysAllowed } from './debugOverlays';
 import { getConstellationLines, getSkyChoice, skyBandAt, subscribe } from './skyState';
 import type { FixedSkyState, SkyChoice } from './ridge/skyMoment';
 import { drawnView, ensureSkyPlace, resetSkyPlanes } from './skyPlace';
 import { subscribePlaceChoice } from './placeState';
-import type { SkyColours } from './ridge/skyColour';
+import type { SkyColours } from './ridge/physicalSky';
 import type { Backdrop } from './ridge/Backdrop';
 import { FALLBACK_VIEW, HFOV_MAX_DEG, maxSpeed } from './ridge/view';
 
-export type { Scene, SceneStats } from './Scene';
+export type { Scene };
 
 /** The scene the door returns: it also says which sky it draws now (the band of the scene that is up, not of the sky announced). */
 export interface StartedScene extends Scene {
   readonly drawnSky: FixedSkyState | undefined;
 }
-export type { SceneStyle, SceneTier } from './tier';
+export type { SceneTier } from './tier';
 
-export type StartOptions = Omit<SceneOptions, 'tier' | 'patchSource' | 'onCompileFail'> & {
+export type StartOptions = {
+  canvas: HTMLCanvasElement;
   /** A shader failed to compile, or the scene chunk failed to load. The host keeps its ground. */
   onCompileFail?: (e: Error) => void;
-  /** A rebuild for a new sky made no scene: the host puts the CSS ground back (as on a lost context). */
+  /** A rebuild for a new sky made no scene: the host puts the CSS ground back. */
   onInactive?: () => void;
   /** A rebuild made a scene again: the host lets it show, over the sky that scene draws (what the page ink follows). */
   onActive?: (sky?: FixedSkyState) => void;
@@ -70,7 +70,7 @@ const holdsATile = (backdrop: Backdrop, stop: AbortSignal): Promise<void> =>
 
 async function prepare(
   config: BackgroundSceneConfig | undefined,
-  options: StartOptions & { tier: SceneTier; debug?: boolean },
+  options: StartOptions & { tier: SceneTier },
   choice: SkyChoice,
   /** Nothing with a ridge is up to wait behind: the page's first scene, or a rebuild over a scene that is the sky alone. It waits against the deadline and, with no tile, is the sky alone. */
   first: boolean,
@@ -105,10 +105,6 @@ async function prepare(
   try {
     // Loaded here, with the scenes, so the main chunk does not carry the ridge sky or the baked tables.
     const { loadWeather, ridgeSkyFor } = await import('./skyForState');
-    if (config?.style === 'raymarch') {
-      const { createScene } = await import('./Scene');
-      return guarded(() => createScene(options));
-    }
     const { createRidgeScene } = await import('./ridge/Ridge');
     const { manifest, fail } = await ensureSkyPlace(config);
     await loadWeather(weatherUrl(), (manifest?.view ?? FALLBACK_VIEW).place);
@@ -194,14 +190,12 @@ async function skyKey(
 /**
  * The client's one door to the scene. When the tier resolves to 'off' nothing is imported and no
  * canvas context is requested; otherwise the scene code loads on demand, so it stays out of the
- * main chunk. `config.style` picks the scene: the ridges unless it says 'raymarch' (any other value, an old 'terrain' included, is the ridges). Null means
- * "keep the CSS ground", including when that chunk fails to load (offline, stale deploy): the
- * failure goes to onCompileFail and nothing throws.
+ * main chunk. Null means "keep the CSS ground", including when that chunk fails to load (offline,
+ * stale deploy): the failure goes to onCompileFail and nothing throws.
  *
  * The ridge scene bakes its sky once, so it follows the sky (`skyState.ts`: the choice at the place, so Auto follows the clock) by
  * being rebuilt on the same canvas when it changes: the door subscribes on start and the returned
- * scene's `dispose` unsubscribes. The pull-back restarts from the tree; a later `login()` is
- * replayed on the new scene. The ray-march scene has one fixed dusk and ignores the state.
+ * scene's `dispose` unsubscribes.
  */
 export async function startBackgroundScene(
   config: BackgroundSceneConfig | undefined,
@@ -210,7 +204,6 @@ export async function startBackgroundScene(
 ): Promise<StartedScene | null> {
   const tier = resolveTier(config, capabilities);
   if (tier === 'off') return null;
-  const debug = debugOverlaysAllowed(config);
   // What the host was last told of the planes: only the live scene speaks, and only when its state changes.
   let planesFailed = false;
   const announce = (planesFail: Error | null) => {
@@ -218,22 +211,19 @@ export async function startBackgroundScene(
     if (!planesFail && planesFailed) options.onPlanesOk?.();
     planesFailed = planesFail !== null;
   };
-  const prepared = (choice: SkyChoice, first: boolean, stop: AbortSignal) => prepare(config, { ...options, tier, debug }, choice, first, stop);
+  const prepared = (choice: SkyChoice, first: boolean, stop: AbortSignal) => prepare(config, { ...options, tier }, choice, first, stop);
   resetSkyPlanes();
   const choice = getSkyChoice();
-  const key0 = config?.style === 'raymarch' ? null : await skyKey(config, choice);
+  const key0 = await skyKey(config, choice);
   const firstReady = await prepared(choice, true, new AbortController().signal);
   const first = firstReady.make();
   if (!first) return null;
-  // The ray-march scene has one fixed dusk.
-  if (config?.style === 'raymarch') return Object.assign(first, { drawnSky: 'dusk' as const });
   announce(firstReady.planesFail);
 
   let inner: Scene | null = first;
   let built = key0;
   let shown = key0; // the sky key of the scene that is up
   let drawnSky = firstReady.sky; // the band of the scene that is up
-  let loggedIn = false;
   let disposed = false;
   let generation = 0;
   let building: AbortController | undefined;
@@ -272,10 +262,7 @@ export async function startBackgroundScene(
     drawnSky = ready.sky;
     if (scene) announce(ready.planesFail);
     if (!scene) options.onInactive?.();
-    else {
-      options.onActive?.(ready.sky);
-      if (loggedIn) scene.login();
-    }
+    else options.onActive?.(ready.sky);
   };
   // A place picked in the Place submenu is a rebuild: `skyKey` re-resolves the pick (skyPlace.ts) into the place to build, and so the key's; the store's place stays the
   // drawn one until that scene is made. A pick is also a request to try again: what stands pending (a place whose tiles do not come) is given up for a fresh build, and
@@ -294,10 +281,6 @@ export async function startBackgroundScene(
   return {
     get drawnSky() {
       return drawnSky;
-    },
-    login() {
-      loggedIn = true;
-      inner?.login();
     },
     dispose() {
       if (disposed) return;

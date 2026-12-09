@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PhoneHit } from '../../styles/PhoneHit.css';
 import { SceneViewHost, SceneViewLoading } from './SceneViewHost';
 
 // The hooks are held still (view/SceneView.test.tsx): the element tree is read, effects are kept and run by the test.
@@ -62,9 +61,8 @@ afterEach(() => {
 });
 
 describe('the view while its code loads', () => {
-  it('shows a Return that closes the view, with the phone tap target', () => {
+  it('shows a Return that closes the view', () => {
     const ret = walk(SceneViewLoading()).find((e) => e.props?.['aria-label'] === 'Return');
-    expect(String(ret?.props?.className)).toContain(PhoneHit);
     (ret?.props?.onClick as () => void)();
     expect(held.closed).toBe(1);
   });

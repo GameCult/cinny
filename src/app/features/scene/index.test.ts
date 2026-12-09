@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { atSolarTime } from './ridge/skyTestkit';
-import type { Scene } from './Scene';
+import type { Scene } from './index';
 import { PREPARE_DEADLINE_MS, startBackgroundScene } from './index';
 import { getResolvedSkyState, getSkyPlace, setConstellationLines, setSkyChoice, setSkyClock, setSkyPlace, subscribe } from './skyState';
 import { skyBand } from './ridge/skyMoment';
@@ -16,15 +16,13 @@ import { sunAt } from './ridge/sunAt';
 import { ridgeWeather } from './ridge/weather';
 import { creditLine, parseWeatherFile, WEATHER_FEEDS, weatherFromFile } from './ridge/weatherFeed';
 
-const { createRidgeScene, createScene, createBackdrop } = vi.hoisted(() => ({
+const { createRidgeScene, createBackdrop } = vi.hoisted(() => ({
   createRidgeScene: vi.fn(),
-  createScene: vi.fn(),
   createBackdrop: vi.fn(),
 }));
 vi.mock('./ridge/Ridge', () => ({ createRidgeScene }));
 // Decoding and lighting are the cards' own tests' (Backdrop.test.ts, lightCards.test.ts); here the door sees a backdrop whose first arc it can hold, fail and count.
 vi.mock('./ridge/Backdrop', () => ({ createBackdrop }));
-vi.mock('./Scene', () => ({ createScene }));
 // The physical sky is baked per call (tens of ms: atmosphere LUTs) and the clock here is fixed, so a state always
 // draws the same sky. Baking once per state keeps the 21-offset sweep under the default timeout when the machine is
 // loaded; the sky each build receives is still the one `ridgeSkyFor` makes for that state.
@@ -111,7 +109,7 @@ const loader = () => {
     },
   };
 };
-const fakeScene = () => ({ login: vi.fn(), dispose: vi.fn() });
+const fakeScene = () => ({ dispose: vi.fn() });
 const hex = (c: readonly number[]) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 
 beforeEach(() => {
@@ -125,7 +123,6 @@ beforeEach(() => {
   setSkyChoice(AUTO);
   setSkyPlace(FALLBACK_VIEW.place);
   createRidgeScene.mockReset();
-  createScene.mockReset();
   createBackdrop.mockReset();
   forgetPlaceChoice();
 });
@@ -201,21 +198,6 @@ describe('startBackgroundScene follows the sky state', () => {
     expect(b.dispose).toHaveBeenCalledOnce();
   });
 
-  it('replays a login onto the rebuilt scene, but only if one happened', async () => {
-    const [a, b, c] = [fakeScene(), fakeScene(), fakeScene()];
-    createRidgeScene.mockReturnValueOnce(a).mockReturnValueOnce(b).mockReturnValueOnce(c);
-    const scene = await startBackgroundScene(config, caps, { canvas });
-    setSkyChoice(NOON);
-    await flush();
-    expect(b.login).not.toHaveBeenCalled();
-    scene?.login();
-    expect(b.login).toHaveBeenCalledOnce();
-    setSkyChoice(DUSK);
-    await flush();
-    expect(c.login).toHaveBeenCalledOnce();
-    scene?.dispose();
-  });
-
   it('puts the ground back when a rebuild makes no scene, and lets it show when one returns', async () => {
     const [a, c] = [fakeScene(), fakeScene()];
     createRidgeScene.mockReturnValueOnce(a).mockReturnValueOnce(null).mockReturnValueOnce(c);
@@ -272,15 +254,12 @@ describe('startBackgroundScene follows the sky state', () => {
     setSkyChoice(NOON);
     setSkyChoice(DUSK);
     await flush();
-    // The sky last built is dusk's, and it is the live scene: a login reaches it and nothing else.
+    // The sky last built is dusk's, and it is the live scene.
     const built = createRidgeScene.mock.calls.length;
     expect(hex(createRidgeScene.mock.calls[built - 1][0].sky.top)).toBe(
       hex(ridgeSkyFor(DUSK, FALLBACK_VIEW).top)
     );
     const live = scenes[built - 1];
-    scene?.login();
-    expect(live.login).toHaveBeenCalledOnce();
-    scenes.filter((s) => s !== live).forEach((s) => expect(s.login).not.toHaveBeenCalled());
     // Every scene but the live one was disposed, the live one not yet.
     scenes.slice(0, built).forEach((s) => {
       expect(s.dispose).toHaveBeenCalledTimes(s === live ? 0 : 1);
@@ -324,11 +303,8 @@ describe('startBackgroundScene follows the sky state', () => {
     );
     // The newest build is live, every earlier one disposed exactly once, and only the live one is shown.
     const live = [a, b, c][built - 1];
-    scene?.login();
-    expect(live.login, at).toHaveBeenCalledOnce();
     [a, b, c].slice(0, built).forEach((x) => {
       expect(x.dispose, at).toHaveBeenCalledTimes(x === live ? 0 : 1);
-      if (x !== live) expect(x.login, at).not.toHaveBeenCalled();
     });
     scene?.dispose();
     expect(live.dispose, at).toHaveBeenCalledOnce();
@@ -347,31 +323,6 @@ describe('startBackgroundScene follows the sky state', () => {
     // off the build. Then widen the range of offsets until some land again; do not weaken the assertion.
     expect(landed.length, 'at least one offset must land mid-build').toBeGreaterThan(0);
   }, 30000);
-
-  it('leaves the ray-march scene alone: it has one fixed dusk', async () => {
-    const inner = fakeScene() as unknown as Scene;
-    createScene.mockReturnValue(inner);
-    const scene = await startBackgroundScene({ ...config, style: 'raymarch' }, caps, { canvas });
-    expect(scene).toBe(inner);
-    setSkyChoice(NOON);
-    await flush();
-    expect(createScene).toHaveBeenCalledOnce();
-  });
-
-  it('keeps the ground and reports a ray-march scene that throws while being created', async () => {
-    const boom = new Error('shader link failed');
-    createScene.mockImplementation(() => {
-      throw boom;
-    });
-    const onCompileFail = vi.fn();
-    const scene = await startBackgroundScene({ ...config, style: 'raymarch' }, caps, {
-      canvas,
-      onCompileFail,
-    });
-    expect(scene).toBeNull();
-    expect(onCompileFail).toHaveBeenCalledOnce();
-    expect(onCompileFail).toHaveBeenCalledWith(boom);
-  });
 });
 
 describe('the ridge planes', () => {
@@ -972,14 +923,11 @@ describe('the ridge cards and the live scene', () => {
     expect(d.ctl.pending.length).toBeGreaterThan(0);
     expect(first.dispose).not.toHaveBeenCalled();
     expect(createRidgeScene).toHaveBeenCalledOnce();
-    scene?.login();
-    expect(first.login).toHaveBeenCalledOnce();
     await d.release();
     expect(createRidgeScene).toHaveBeenCalledTimes(2);
     expect(first.dispose).toHaveBeenCalledOnce();
     expect(second.dispose).not.toHaveBeenCalled();
     expect(onActive).toHaveBeenCalledOnce();
-    expect(second.login).toHaveBeenCalledOnce(); // replayed onto the swapped-in scene
     scene?.dispose();
     expect(second.dispose).toHaveBeenCalledOnce();
   });
@@ -1051,8 +999,6 @@ describe('the ridge cards and the live scene', () => {
     expect(createRidgeScene).toHaveBeenCalledTimes(2);
     expect(second.dispose).not.toHaveBeenCalled(); // the live scene is not disposed by a build that lost
     expect(onActive).toHaveBeenCalledOnce();
-    scene?.login();
-    expect(second.login).toHaveBeenCalledOnce();
     scene?.dispose();
     expect(second.dispose).toHaveBeenCalledOnce();
     expect(third.dispose).not.toHaveBeenCalled();
