@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Box, Text, color } from 'folds';
 import { Link, useSearchParams } from 'react-router-dom';
 import { SSOAction } from 'matrix-js-sdk';
-import { useAuthFlows } from '../../../hooks/useAuthFlows';
+import { RegisterFlowStatus, useAuthFlows } from '../../../hooks/useAuthFlows';
 import { useAuthServer } from '../../../hooks/useAuthServer';
 import { useParsedLoginFlows } from '../../../hooks/useParsedLoginFlows';
 import { PasswordLoginForm } from './PasswordLoginForm';
@@ -45,7 +45,7 @@ export function Login() {
   const server = useAuthServer();
   const config = useClientConfig();
   const { hashRouter, previewDemo } = config;
-  const { loginFlows } = useAuthFlows();
+  const { loginFlows, registerFlows } = useAuthFlows();
   const [searchParams] = useSearchParams();
   const loginSearchParams = useLoginSearchParams(searchParams);
   const ssoRedirectUrl = usePathWithOrigin(getLoginPath(server));
@@ -64,12 +64,12 @@ export function Login() {
   const masUrl = useMasAccountUrl();
   const registerEntry = registrationEntry(config);
   const softLogout = useSoftLogout();
+  const showFallbackRegister =
+    !registerEntry && !masUrl && registerFlows.status === RegisterFlowStatus.FlowRequired;
+  const showFooter = Boolean(registerEntry || masUrl || showFallbackRegister);
 
   return (
     <Box direction="Column" gap="500">
-      <Text size="H2" priority="400">
-        Login
-      </Text>
       {softLogout && <SoftLogoutNotice record={softLogout} />}
       {parsedFlows.token && loginSearchParams.loginToken && (
         <TokenLogin token={loginSearchParams.loginToken} />
@@ -80,7 +80,7 @@ export function Login() {
             defaultUsername={loginSearchParams.username ?? (previewDemo ? 'demo' : undefined)}
             defaultEmail={loginSearchParams.email}
           />
-          <span data-spacing-node />
+          {(parsedFlows.sso || showFooter) && <span data-spacing-node />}
           {parsedFlows.sso && <OrDivider />}
         </>
       )}
@@ -93,18 +93,18 @@ export function Login() {
             saveScreenSpace={parsedFlows.password !== undefined}
             primary={!parsedFlows.password}
           />
-          <span data-spacing-node />
+          {showFooter && <span data-spacing-node />}
         </>
       )}
       {!parsedFlows.password && !parsedFlows.sso && (
         <>
           <Text style={{ color: color.Critical.Main }}>{noSignInMethodMessage(server)}</Text>
-          <span data-spacing-node />
+          {showFooter && <span data-spacing-node />}
         </>
       )}
       {registerEntry && <RegisterEntry />}
       {!registerEntry && masUrl && <MasAccountNotice url={masUrl} />}
-      {!registerEntry && !masUrl && (
+      {showFallbackRegister && (
         <Text align="Center">
           Do not have an account? <Link to={getRegisterPath(server)}>Register</Link>
         </Text>
