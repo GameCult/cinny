@@ -63,6 +63,7 @@ export type Estate = {
   fetching: boolean;
   error: Error | null;
   spaceForbidden: boolean;
+  inSpace: boolean;
   tiers: EstateTier[];
 };
 
@@ -142,15 +143,18 @@ export const useEstate = (rootId?: string, rootError?: Error): Estate => {
   }, [mx, rootId, rooms, joined, invited, mDirects]);
 
   const rootFallback =
-    !rootId &&
-    (isForbiddenMatrixError(rootError) || isNotFoundMatrixError(rootError)) &&
-    joined.length > 0;
+    !rootId && (isForbiddenMatrixError(rootError) || isNotFoundMatrixError(rootError));
   const spaceForbidden = isForbiddenMatrixError(error) || rootFallback;
+  const inSpace =
+    !!rootId &&
+    !spaceForbidden &&
+    (mx.getRoom(rootId)?.getMyMembership() === 'join' || (!fetching && !error && rooms.size > 0));
 
   return {
     fetching,
     error: spaceForbidden ? null : error,
     spaceForbidden,
+    inSpace,
     tiers,
   };
 };

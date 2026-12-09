@@ -350,11 +350,11 @@ function EstateError({ message }: { message: string }) {
 }
 
 function EstateTiers({ estate }: { estate: Estate }) {
-  const { fetching, error, spaceForbidden, tiers } = estate;
+  const { fetching, error, spaceForbidden, inSpace, tiers } = estate;
 
   return (
     <>
-      {!spaceForbidden && <CommonsEntry />}
+      {inSpace && <CommonsEntry />}
       {tiers.map((tier) => (
         <Tier key={tier.id} tier={tier} />
       ))}
@@ -403,7 +403,7 @@ export function EstateNavigator() {
       </PageNavHeader>
       <PageNavContent scrollRef={scrollRef}>
         <Box direction="Column" gap="300" className={css.Targets}>
-          {!mobile && !estate.spaceForbidden && <EntryPoints />}
+          {!mobile && estate.inSpace && <EntryPoints />}
           {hasTiers && <EstateTiers estate={estate} />}
           {!hasTiers && rootError && (
             <EstateError message="Could not find the GameCult space. Check your connection and reload." />
