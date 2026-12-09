@@ -60,15 +60,3 @@ export const roomTrainingLine = (
   notice: RoomNotice | undefined,
   previewDemo?: boolean
 ): string | undefined => (notice?.scope === 'train' ? trainingNoticeText(previewDemo) : undefined);
-
-export const GUEST_TRAINING_NOTICE_VERSION = 1;
-
-export const GUEST_TRAINING_NOTICE_V1 = [
-  'GameCult chat training notice, version 1',
-  'GameCult may use messages you post in GameCult chat to train and evaluate AI models that GameCult builds and runs.',
-  'What counts. The text of your messages, with their time and room, tied to your account name. Not your email address, your sign-in details or anything you did not post. Nothing that came from Discord is used, in any form.',
-  'It is your choice. Agreement is needed to speak in a recorded room. You can have a GameCult account, see the members page and vote without agreeing. If you do not agree, you cannot speak in a recorded room and none of your messages are used.',
-  "If you agree, we record your account, this notice's version number and the time. Nothing else is stored with it.",
-  'If you withdraw, you can no longer speak in a recorded room, and we leave all your messages out of every training set made after that moment. Lines you have already spoken stay: withdrawing deletes nothing. Your messages stay in chat and on our servers, anything already used to train a model stays used, and a dataset already built is not recalled. We keep the record that you agreed and when you withdrew.',
-  'You can agree or withdraw at any time on your consent page while signed in. If the notice changes, its version changes and we ask again; until you agree to the new version, you cannot speak in a recorded room and your messages are not used.',
-].join('\n\n');

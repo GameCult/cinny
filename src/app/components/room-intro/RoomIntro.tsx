@@ -20,7 +20,6 @@ import { useSetting } from '../../state/hooks/settings';
 import { settingsAtom } from '../../state/settings';
 import { InviteUserPrompt } from '../invite-user-prompt';
 import { joinEstateRoomOrThrow } from '../../features/estate/joinEstateRoom';
-import { getScopedGuestRoomId } from '../../state/sessions';
 
 export type RoomIntroProps = {
   room: Room;
@@ -51,17 +50,9 @@ export const RoomIntro = as<'div', RoomIntroProps>(({ room, className, ...props 
   );
 
   const [hour24Clock] = useSetting(settingsAtom, 'hour24Clock');
-  const scopedGuest = !!getScopedGuestRoomId();
 
   return (
-    <Box
-      direction="Column"
-      grow="Yes"
-      gap="500"
-      className={classNames(SkyPlate, className)}
-      {...props}
-      ref={ref}
-    >
+    <Box direction="Column" grow="Yes" gap="500" className={classNames(SkyPlate, className)} {...props} ref={ref}>
       <Box>
         <Avatar size="500">
           <RoomAvatar
@@ -88,50 +79,43 @@ export const RoomIntro = as<'div', RoomIntroProps>(({ room, className, ...props 
             </Text>
           )}
         </Box>
-        {!scopedGuest && (
-          <Box gap="200" wrap="Wrap">
-            <Button
-              onClick={() => setInvitePrompt(true)}
-              variant="Secondary"
-              size="300"
-              radii="300"
-            >
-              <Text size="B300">Invite Member</Text>
-            </Button>
+        <Box gap="200" wrap="Wrap">
+          <Button onClick={() => setInvitePrompt(true)} variant="Secondary" size="300" radii="300">
+            <Text size="B300">Invite Member</Text>
+          </Button>
 
-            {invitePrompt && (
-              <InviteUserPrompt room={room} requestClose={() => setInvitePrompt(false)} />
-            )}
-            {typeof prevRoomId === 'string' &&
-              (mx.getRoom(prevRoomId)?.getMyMembership() === Membership.Join ? (
-                <Button
-                  onClick={() => navigateRoom(prevRoomId, createContent?.predecessor?.event_id)}
-                  variant="Success"
-                  size="300"
-                  fill="Soft"
-                  radii="300"
-                >
-                  <Text size="B300">Open Old Room</Text>
-                </Button>
-              ) : (
-                <Button
-                  onClick={() => joinPrevRoom(prevRoomId)}
-                  variant="Secondary"
-                  size="300"
-                  fill="Soft"
-                  radii="300"
-                  disabled={prevRoomState.status === AsyncStatus.Loading}
-                  after={
-                    prevRoomState.status === AsyncStatus.Loading ? (
-                      <Spinner size="50" variant="Secondary" fill="Soft" />
-                    ) : undefined
-                  }
-                >
-                  <Text size="B300">Join Old Room</Text>
-                </Button>
-              ))}
-          </Box>
-        )}
+          {invitePrompt && (
+            <InviteUserPrompt room={room} requestClose={() => setInvitePrompt(false)} />
+          )}
+          {typeof prevRoomId === 'string' &&
+            (mx.getRoom(prevRoomId)?.getMyMembership() === Membership.Join ? (
+              <Button
+                onClick={() => navigateRoom(prevRoomId, createContent?.predecessor?.event_id)}
+                variant="Success"
+                size="300"
+                fill="Soft"
+                radii="300"
+              >
+                <Text size="B300">Open Old Room</Text>
+              </Button>
+            ) : (
+              <Button
+                onClick={() => joinPrevRoom(prevRoomId)}
+                variant="Secondary"
+                size="300"
+                fill="Soft"
+                radii="300"
+                disabled={prevRoomState.status === AsyncStatus.Loading}
+                after={
+                  prevRoomState.status === AsyncStatus.Loading ? (
+                    <Spinner size="50" variant="Secondary" fill="Soft" />
+                  ) : undefined
+                }
+              >
+                <Text size="B300">Join Old Room</Text>
+              </Button>
+            ))}
+        </Box>
       </Box>
     </Box>
   );

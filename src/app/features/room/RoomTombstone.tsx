@@ -9,7 +9,6 @@ import { RoomInputPlaceholder } from './RoomInputPlaceholder';
 import { useRoomNavigate } from '../../hooks/useRoomNavigate';
 import { getViaServers } from '../../plugins/via-servers';
 import { joinEstateRoomOrThrow } from '../estate/joinEstateRoom';
-import { getScopedGuestRoomId } from '../../state/sessions';
 
 type RoomTombstoneProps = { roomId: string; body?: string; replacementRoomId: string };
 export function RoomTombstone({ roomId, body, replacementRoomId }: RoomTombstoneProps) {
@@ -24,7 +23,6 @@ export function RoomTombstone({ roomId, body, replacementRoomId }: RoomTombstone
     }, [mx, roomId, replacementRoomId])
   );
   const replacementRoom = mx.getRoom(replacementRoomId);
-  const scopedGuest = !!getScopedGuestRoomId();
 
   const handleOpen = () => {
     if (replacementRoom) navigateRoom(replacementRoom.roomId);
@@ -41,32 +39,30 @@ export function RoomTombstone({ roomId, body, replacementRoomId }: RoomTombstone
           </Text>
         )}
       </Box>
-      {!scopedGuest && (
-        <Box shrink="No">
-          {replacementRoom?.getMyMembership() === Membership.Join ||
-          joinState.status === AsyncStatus.Success ? (
-            <Button onClick={handleOpen} size="300" variant="Success" fill="Solid" radii="300">
-              <Text size="B300">Open New Room</Text>
-            </Button>
-          ) : (
-            <Button
-              onClick={handleJoin}
-              size="300"
-              variant="Primary"
-              fill="Solid"
-              radii="300"
-              before={
-                joinState.status === AsyncStatus.Loading && (
-                  <Spinner size="100" variant="Primary" fill="Solid" />
-                )
-              }
-              disabled={joinState.status === AsyncStatus.Loading}
-            >
-              <Text size="B300">Join New Room</Text>
-            </Button>
-          )}
-        </Box>
-      )}
+      <Box shrink="No">
+        {replacementRoom?.getMyMembership() === Membership.Join ||
+        joinState.status === AsyncStatus.Success ? (
+          <Button onClick={handleOpen} size="300" variant="Success" fill="Solid" radii="300">
+            <Text size="B300">Open New Room</Text>
+          </Button>
+        ) : (
+          <Button
+            onClick={handleJoin}
+            size="300"
+            variant="Primary"
+            fill="Solid"
+            radii="300"
+            before={
+              joinState.status === AsyncStatus.Loading && (
+                <Spinner size="100" variant="Primary" fill="Solid" />
+              )
+            }
+            disabled={joinState.status === AsyncStatus.Loading}
+          >
+            <Text size="B300">Join New Room</Text>
+          </Button>
+        )}
+      </Box>
     </RoomInputPlaceholder>
   );
 }

@@ -22,7 +22,6 @@ import { useMemberPowerCompare } from '../../hooks/useMemberPowerCompare';
 import { CreatorChip } from './CreatorChip';
 import { getDirectCreatePath, withSearchParam } from '../../pages/pathUtils';
 import { DirectCreateSearchParams } from '../../pages/paths';
-import { getScopedGuestRoomId } from '../../state/sessions';
 
 type UserRoomProfileProps = {
   userId: string;
@@ -43,7 +42,6 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
   const { hasMorePower } = useMemberPowerCompare(creators, powerLevels);
 
   const myUserId = mx.getSafeUserId();
-  const scopedGuest = !!getScopedGuestRoomId();
   const creator = creators.has(userId);
 
   const canKickUser = permissions.action('kick', myUserId) && hasMorePower(myUserId, userId);
@@ -80,7 +78,7 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
         <Box direction="Column" gap="400">
           <Box gap="400" alignItems="Start">
             <UserHeroName displayName={displayName} userId={userId} />
-            {!scopedGuest && userId !== myUserId && (
+            {userId !== myUserId && (
               <Box shrink="No">
                 <Button
                   size="300"
@@ -96,10 +94,10 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
             )}
           </Box>
           <Box alignItems="Center" gap="200" wrap="Wrap">
-            {!scopedGuest && server && <ServerChip server={server} />}
+            {server && <ServerChip server={server} />}
             <ShareChip userId={userId} />
-            {!scopedGuest && (creator ? <CreatorChip /> : <PowerChip userId={userId} />)}
-            {!scopedGuest && userId !== myUserId && <MutualRoomsChip userId={userId} />}
+            {creator ? <CreatorChip /> : <PowerChip userId={userId} />}
+            {userId !== myUserId && <MutualRoomsChip userId={userId} />}
             {userId !== myUserId && <OptionsChip userId={userId} />}
           </Box>
         </Box>

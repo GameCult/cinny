@@ -32,9 +32,7 @@ import {
   getAppPathFromHref,
   getExploreFeaturedPath,
   getHomePath,
-  getHomeRoomPath,
   getInboxNotificationsPath,
-  getInvitePath,
   getLoginPath,
   getOriginBaseUrl,
   getSpaceLobbyPath,
@@ -68,53 +66,22 @@ import { HomeCreateRoom } from './client/home/CreateRoom';
 import { Create } from './client/create';
 import { CreateSpaceModalRenderer } from '../features/create-space';
 import { SearchModalRenderer } from '../features/search';
-import { getFallbackSession, getScopedGuestRoomId } from '../state/sessions';
+import { getFallbackSession } from '../state/sessions';
 import { CallStatusRenderer } from './CallStatusRenderer';
 import { CallEmbedProvider } from '../components/CallEmbedProvider';
-import { tryDecodeURIComponent } from '../utils/dom';
 
-const redirectIfScopedGuest = () => {
-  const scoped = getScopedGuestRoomId();
-  return scoped ? redirect(getHomeRoomPath(scoped)) : null;
-};
-
-function FullClientModals() {
-  if (getScopedGuestRoomId()) return null;
-  return (
-    <>
-      <SearchModalRenderer />
-      <CreateRoomModalRenderer />
-      <CreateSpaceModalRenderer />
-      <RoomSettingsRenderer />
-      <SpaceSettingsRenderer />
-    </>
-  );
-}
-
-export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSize) => {
+export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize) => {
   const { hashRouter } = clientConfig;
   const mobile = screenSize === ScreenSize.Mobile;
 
-  return createRoutesFromElements(
+  const routes = createRoutesFromElements(
     <Route>
       <Route
         index
         loader={() => {
-          if (hashRouter?.enabled) {
-            const match = window.location.pathname.match(/^\/invite\/([^/]+)\/?$/);
-            if (match) {
-              return redirect(getInvitePath(tryDecodeURIComponent(match[1])));
-            }
-          }
-          if (getFallbackSession()) {
-            const scoped = getScopedGuestRoomId();
-            return redirect(scoped ? getHomeRoomPath(scoped) : getHomePath());
-          }
-          const afterLoginPath = getAppPathFromHref(
-            getOriginBaseUrl(hashRouter),
-            window.location.href
-          );
-          if (afterLoginPath && afterLoginPath !== '/') setAfterLoginRedirectPath(afterLoginPath);
+          if (getFallbackSession()) return redirect(getHomePath());
+          const afterLoginPath = getAppPathFromHref(getOriginBaseUrl(), window.location.href);
+          if (afterLoginPath) setAfterLoginRedirectPath(afterLoginPath);
           return redirect(getLoginPath());
         }}
       />
@@ -128,9 +95,7 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
               getOriginBaseUrl(hashRouter),
               window.location.href
             );
-            if (afterLoginPath && afterLoginPath !== '/') {
-              setAfterLoginRedirectPath(afterLoginPath);
-            }
+            if (afterLoginPath) setAfterLoginRedirectPath(afterLoginPath);
             return redirect(getLoginPath());
           }
           return null;
@@ -148,8 +113,12 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
                         </ClientLayout>
                         <CallStatusRenderer />
                       </CallEmbedProvider>
-                      <FullClientModals />
+                      <SearchModalRenderer />
                       <UserRoomProfileRenderer />
+                      <CreateRoomModalRenderer />
+                      <CreateSpaceModalRenderer />
+                      <RoomSettingsRenderer />
+                      <SpaceSettingsRenderer />
                       <ReceiveSelfDeviceVerification />
                       <AutoRestoreBackupOnVerification />
                     </ClientNonUIFeatures>
@@ -168,10 +137,10 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
             </PageRoot>
           }
         >
-          <Route index loader={redirectIfScopedGuest} element={mobile ? null : <WelcomePage />} />
-          <Route path={_CREATE_PATH} loader={redirectIfScopedGuest} element={<HomeCreateRoom />} />
-          <Route path={_JOIN_PATH} loader={redirectIfScopedGuest} element={<p>join</p>} />
-          <Route path={_SEARCH_PATH} loader={redirectIfScopedGuest} element={<HomeSearch />} />
+          {mobile ? null : <Route index element={<WelcomePage />} />}
+          <Route path={_CREATE_PATH} element={<HomeCreateRoom />} />
+          <Route path={_JOIN_PATH} element={<p>join</p>} />
+          <Route path={_SEARCH_PATH} element={<HomeSearch />} />
           <Route
             path={_ROOM_PATH}
             element={
@@ -183,7 +152,6 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
         </Route>
         <Route
           path={DIRECT_PATH}
-          loader={redirectIfScopedGuest}
           element={
             <PageRoot nav={<EstatePageNav path={DIRECT_PATH} />}>
               <Outlet />
@@ -203,7 +171,6 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
         </Route>
         <Route
           path={SPACE_PATH}
-          loader={redirectIfScopedGuest}
           element={
             <RouteSpaceProvider>
               <PageRoot nav={<EstatePageNav path={SPACE_PATH} />}>
@@ -216,8 +183,6 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
             <Route
               index
               loader={({ params }) => {
-                const scopedRedirect = redirectIfScopedGuest();
-                if (scopedRedirect) return scopedRedirect;
                 const { spaceIdOrAlias } = params;
                 if (spaceIdOrAlias) {
                   return redirect(getSpaceLobbyPath(spaceIdOrAlias));
@@ -240,7 +205,6 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
         </Route>
         <Route
           path={EXPLORE_PATH}
-          loader={redirectIfScopedGuest}
           element={
             <PageRoot
               nav={
@@ -256,7 +220,7 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
           {mobile ? null : (
             <Route
               index
-              loader={() => redirectIfScopedGuest() ?? redirect(getExploreFeaturedPath())}
+              loader={() => redirect(getExploreFeaturedPath())}
               element={<WelcomePage />}
             />
           )}
@@ -265,7 +229,6 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
         </Route>
         <Route
           path={DESK_PATH}
-          loader={redirectIfScopedGuest}
           element={
             // The navigator shows beside the desk on wide screens; a phone shows the desk alone.
             <PageRoot nav={<EstatePageNav path={HOME_PATH} />}>
@@ -273,10 +236,9 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
             </PageRoot>
           }
         />
-        <Route path={CREATE_PATH} loader={redirectIfScopedGuest} element={<Create />} />
+        <Route path={CREATE_PATH} element={<Create />} />
         <Route
           path={INBOX_PATH}
-          loader={redirectIfScopedGuest}
           element={
             <PageRoot
               nav={
@@ -292,7 +254,7 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
           {mobile ? null : (
             <Route
               index
-              loader={() => redirectIfScopedGuest() ?? redirect(getInboxNotificationsPath())}
+              loader={() => redirect(getInboxNotificationsPath())}
               element={<WelcomePage />}
             />
           )}
@@ -300,14 +262,9 @@ export const createAppRoutes = (clientConfig: ClientConfig, screenSize: ScreenSi
           <Route path={_INVITES_PATH} element={<Invites />} />
         </Route>
       </Route>
-      <Route path="/*" loader={redirectIfScopedGuest} element={<p>Page not found</p>} />
+      <Route path="/*" element={<p>Page not found</p>} />
     </Route>
   );
-};
-
-export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize) => {
-  const { hashRouter } = clientConfig;
-  const routes = createAppRoutes(clientConfig, screenSize);
 
   if (hashRouter?.enabled) {
     return createHashRouter(routes, { basename: hashRouter.basename });

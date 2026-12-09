@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { LoginRequest } from 'matrix-js-sdk';
-import { getFallbackSession, getScopedGuestRoomId } from './sessions';
+import { getFallbackSession } from './sessions';
 
 // A soft logout is the server saying "this token is dead, the device is not": the local stores
 // stay, only the access token goes, and this record says whose device to sign back in as.
@@ -99,12 +99,7 @@ export const createLogoutHandler = (ports: LogoutHandlerPorts) => {
     fired = true;
     ports.stop();
     // Soft needs a session to remember; without one nothing can vouch for the stores, so wipe.
-    // Scoped guests have no password to sign back in with, so always hard-wipe them.
-    if (
-      !getScopedGuestRoomId(ports.storage) &&
-      classifyLogout(err) === 'soft' &&
-      beginSoftLogout(ports.storage)
-    ) {
+    if (classifyLogout(err) === 'soft' && beginSoftLogout(ports.storage)) {
       ports.forgetSessionInWorker();
       ports.reload();
       return;

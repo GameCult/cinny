@@ -35,11 +35,7 @@ import { useSyncState } from '../../hooks/useSyncState';
 import { stopPropagation } from '../../utils/keyboard';
 import { SyncStatus } from './SyncStatus';
 import { AuthMetadataProvider } from '../../hooks/useAuthMetadata';
-import {
-  getFallbackSession,
-  getScopedGuestRoomId,
-  resetGuestLocationToRoot,
-} from '../../state/sessions';
+import { getFallbackSession } from '../../state/sessions';
 import { createLogoutHandler } from '../../state/softLogout';
 import { pushSessionToSW } from '../../../sw-session';
 import { AutoDiscovery } from './AutoDiscovery';
@@ -130,32 +126,17 @@ function ClientRootOptions({ mx }: { mx?: MatrixClient }) {
   );
 }
 
-export const createClientLogoutHandler = (
-  mx?: MatrixClient,
-  storage: Storage = window.localStorage,
-  win: Pick<Window, 'history' | 'location'> = window
-): HttpApiEventHandlerMap[HttpApiEvent.SessionLoggedOut] => {
-  let wasScopedGuest = false;
-  return createLogoutHandler({
-    storage,
-    stop: () => {
-      wasScopedGuest = !!getScopedGuestRoomId(storage);
-      mx?.stopClient();
-    },
-    wipe: () => wipeLocalData(mx, { indexedDB: window.indexedDB, storage }),
-    reload: () => {
-      if (wasScopedGuest) {
-        resetGuestLocationToRoot(win);
-      }
-      win.location.reload();
-    },
-    forgetSessionInWorker: () => pushSessionToSW(),
-  });
-};
-
 const useLogoutListener = (mx?: MatrixClient) => {
   useEffect(() => {
-    const handleLogout = createClientLogoutHandler(mx);
+    const handleLogout: HttpApiEventHandlerMap[HttpApiEvent.SessionLoggedOut] = createLogoutHandler(
+      {
+        storage: window.localStorage,
+        stop: () => mx?.stopClient(),
+        wipe: () => wipeLocalData(mx),
+        reload: () => window.location.reload(),
+        forgetSessionInWorker: () => pushSessionToSW(),
+      }
+    );
 
     mx?.on(HttpApiEvent.SessionLoggedOut, handleLogout);
     return () => {

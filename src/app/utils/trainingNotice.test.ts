@@ -1,8 +1,5 @@
-import { createHash } from 'crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  GUEST_TRAINING_NOTICE_V1,
-  GUEST_TRAINING_NOTICE_VERSION,
   MAX_NOTICE_VERSION,
   ROOM_NOTICE_EVENT_TYPE,
   TRAINING_NOTICE_TEXT,
@@ -89,13 +86,5 @@ describe('training notice on the pretend server', () => {
     expect(roomTrainingLine(notice, true)).toBe(trainingNoticeText(true));
     expect(roomTrainingLine(notice, false)).toBe(trainingNoticeText(false));
     expect(roomTrainingLine(parseRoomNotice({ version: 1, scope: 'show' }), true)).toBeUndefined();
-  });
-});
-
-describe('guest training notice v1', () => {
-  it('pins version 1 and the exact frozen SHA-256 digest', () => {
-    expect(GUEST_TRAINING_NOTICE_VERSION).toBe(1);
-    const digest = createHash('sha256').update(GUEST_TRAINING_NOTICE_V1, 'utf8').digest('hex');
-    expect(digest).toBe('9ba9be747a7387d70f2f3ee75fd7460a2e6cbe40a8c7e80aae7d7efd9b33a314');
   });
 });

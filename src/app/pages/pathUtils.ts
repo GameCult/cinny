@@ -11,7 +11,6 @@ import {
   HOME_PATH,
   HOME_ROOM_PATH,
   HOME_SEARCH_PATH,
-  INVITE_PATH,
   LOGIN_PATH,
   INBOX_INVITES_PATH,
   INBOX_NOTIFICATIONS_PATH,
@@ -88,9 +87,6 @@ export const getResetPasswordPath = (server?: string): string => {
   const params = server ? { server: encodeURIComponent(server) } : undefined;
   return generatePath(RESET_PASSWORD_PATH, params);
 };
-
-export const getInvitePath = (code: string): string =>
-  generatePath(INVITE_PATH, { code: encodeURIComponent(code) });
 
 export const getHomePath = (): string => HOME_PATH;
 export const getHomeCreatePath = (): string => HOME_CREATE_PATH;

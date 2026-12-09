@@ -29,42 +29,22 @@ export type SessionStoreName = {
 //   crypto: 'crypto-store',
 // } as const;
 
-export const SCOPED_GUEST_ROOM_KEY = 'ratatoskr_scoped_room_id';
-
 export function setFallbackSession(
   accessToken: string,
   deviceId: string,
   userId: string,
-  baseUrl: string,
-  storage: Storage = localStorage
+  baseUrl: string
 ) {
-  storage.setItem('cinny_access_token', accessToken);
-  storage.setItem('cinny_device_id', deviceId);
-  storage.setItem('cinny_user_id', userId);
-  storage.setItem('cinny_hs_base_url', baseUrl);
-  storage.removeItem(SCOPED_GUEST_ROOM_KEY);
-}
-export function setScopedGuestSession(
-  accessToken: string,
-  deviceId: string,
-  userId: string,
-  baseUrl: string,
-  roomId: string,
-  storage: Storage = localStorage
-) {
-  const trimmedRoomId = roomId.trim();
-  if (!trimmedRoomId) {
-    throw new Error('Scoped guest session requires a non-empty roomId.');
-  }
-  setFallbackSession(accessToken, deviceId, userId, baseUrl, storage);
-  storage.setItem(SCOPED_GUEST_ROOM_KEY, trimmedRoomId);
+  localStorage.setItem('cinny_access_token', accessToken);
+  localStorage.setItem('cinny_device_id', deviceId);
+  localStorage.setItem('cinny_user_id', userId);
+  localStorage.setItem('cinny_hs_base_url', baseUrl);
 }
 export const removeFallbackSession = (storage: Storage = localStorage) => {
   storage.removeItem('cinny_hs_base_url');
   storage.removeItem('cinny_user_id');
   storage.removeItem('cinny_device_id');
   storage.removeItem('cinny_access_token');
-  storage.removeItem(SCOPED_GUEST_ROOM_KEY);
 };
 export const getFallbackSession = (storage: Storage = localStorage): Session | undefined => {
   const baseUrl = storage.getItem('cinny_hs_base_url');
@@ -85,24 +65,6 @@ export const getFallbackSession = (storage: Storage = localStorage): Session | u
   }
 
   return undefined;
-};
-export const getScopedGuestRoomId = (
-  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined
-): string | undefined => {
-  if (!storage || !getFallbackSession(storage)) return undefined;
-  const scopedRoomId = storage.getItem(SCOPED_GUEST_ROOM_KEY)?.trim();
-  return scopedRoomId || undefined;
-};
-
-export const resetGuestLocationToRoot = (
-  win: Pick<Window, 'history' | 'location'> = window
-): void => {
-  const hadHashRoute = win.location.hash.startsWith('#/');
-  win.history.replaceState(null, '', '/');
-  if (hadHashRoute) {
-    // eslint-disable-next-line no-param-reassign
-    win.location.hash = '#/';
-  }
 };
 /**
  * End of migration code for old session
