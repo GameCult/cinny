@@ -5,14 +5,12 @@ import { useSelectedRoom } from '../../../hooks/router/useSelectedRoom';
 import { IsDirectRoomProvider, RoomProvider } from '../../../hooks/useRoom';
 import { useMatrixClient } from '../../../hooks/useMatrixClient';
 import { JoinBeforeNavigate } from '../../../features/join-before-navigate';
-import { useHomeRooms } from './useHomeRooms';
 import { useSearchParamsViaServers } from '../../../hooks/router/useSearchParamsViaServers';
 import { allRoomsAtom } from '../../../state/room-list/roomList';
 import { mDirectAtom } from '../../../state/mDirectList';
 
 export function HomeRouteRoomProvider({ children }: { children: ReactNode }) {
   const mx = useMatrixClient();
-  const rooms = useHomeRooms();
   const allRooms = useAtomValue(allRoomsAtom);
   const mDirects = useAtomValue(mDirectAtom);
 
@@ -24,8 +22,8 @@ export function HomeRouteRoomProvider({ children }: { children: ReactNode }) {
   const canOpen =
     !!room &&
     !room.isSpaceRoom() &&
-    (rooms.includes(room.roomId) ||
-      (allRooms.includes(room.roomId) && room.getMyMembership() === 'join'));
+    allRooms.includes(room.roomId) &&
+    room.getMyMembership() === 'join';
 
   if (!canOpen) {
     return (

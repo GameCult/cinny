@@ -52,8 +52,6 @@ let hierarchyState: {
   rooms: new Map(),
 };
 
-let homeRoomsValue: string[] = [];
-
 vi.mock('../../hooks/useSpaceHierarchy', async () => {
   const actual = await vi.importActual<typeof import('../../hooks/useSpaceHierarchy')>(
     '../../hooks/useSpaceHierarchy'
@@ -103,10 +101,6 @@ vi.mock('../scene/SceneViewEntry', () => ({
 
 vi.mock('../desk', () => ({
   DeskEntry: () => null,
-}));
-
-vi.mock('../../pages/client/home/useHomeRooms', () => ({
-  useHomeRooms: () => homeRoomsValue,
 }));
 
 vi.mock('../../features/join-before-navigate', () => ({
@@ -552,17 +546,14 @@ describe('HomeRouteRoomProvider', () => {
   const renderHomeRoomRoute = ({
     url,
     roomsList,
-    homeRooms,
     allRooms,
     mDirects = new Set<string>(),
   }: {
     url: string;
     roomsList: ReturnType<typeof makeRoom>[];
-    homeRooms: string[];
     allRooms: string[];
     mDirects?: Set<string>;
   }) => {
-    homeRoomsValue = homeRooms;
     const store = createStore();
     store.set(allRoomsAtom, { type: 'INITIALIZE', rooms: allRooms });
     store.set(mDirectAtom, { type: 'INITIALIZE', rooms: mDirects });
@@ -587,7 +578,7 @@ describe('HomeRouteRoomProvider', () => {
     );
   };
 
-  it('opens a joined non-space room via allRoomsAtom even when absent from useHomeRooms (Space member clicking /#/home/#rtd)', () => {
+  it('opens a joined non-space room via allRoomsAtom (Space member or orphan #rtd user clicking /#/home/#rtd)', () => {
     const rtdRoom = makeRoom({
       roomId: '!rtd:gamecult.org',
       name: 'RTD',
@@ -598,7 +589,6 @@ describe('HomeRouteRoomProvider', () => {
     const html = renderHomeRoomRoute({
       url: '/home/%23rtd%3Agamecult.org',
       roomsList: [rtdRoom],
-      homeRooms: [],
       allRooms: ['!rtd:gamecult.org'],
     });
 
@@ -619,7 +609,6 @@ describe('HomeRouteRoomProvider', () => {
     const html = renderHomeRoomRoute({
       url: '/home/!dm%3Agamecult.org',
       roomsList: [dmRoom],
-      homeRooms: ['!dm:gamecult.org'],
       allRooms: ['!dm:gamecult.org'],
       mDirects: new Set(['!dm:gamecult.org']),
     });
@@ -627,27 +616,6 @@ describe('HomeRouteRoomProvider', () => {
     expect(html).toContain('data-testid="room-provider"');
     expect(html).toContain('data-room-id="!dm:gamecult.org"');
     expect(html).toContain('data-direct="true"');
-    expect(html).toContain('RoomOpened');
-    expect(html).not.toContain('JoinBeforeNavigate');
-  });
-
-  it('opens an orphan joined room (#rtd-only user)', () => {
-    const rtdRoom = makeRoom({
-      roomId: '!rtd:gamecult.org',
-      name: 'RTD',
-      canonicalAlias: '#rtd:gamecult.org',
-      membership: 'join',
-    });
-
-    const html = renderHomeRoomRoute({
-      url: '/home/%23rtd%3Agamecult.org',
-      roomsList: [rtdRoom],
-      homeRooms: ['!rtd:gamecult.org'],
-      allRooms: ['!rtd:gamecult.org'],
-    });
-
-    expect(html).toContain('data-testid="room-provider"');
-    expect(html).toContain('data-direct="false"');
     expect(html).toContain('RoomOpened');
     expect(html).not.toContain('JoinBeforeNavigate');
   });
@@ -676,7 +644,6 @@ describe('HomeRouteRoomProvider', () => {
     const htmlUnjoined = renderHomeRoomRoute({
       url: '/home/%23other%3Agamecult.org',
       roomsList: [unjoined],
-      homeRooms: [],
       allRooms: [],
     });
     expect(htmlUnjoined).toContain('JoinBeforeNavigate:#other:gamecult.org');
@@ -685,7 +652,6 @@ describe('HomeRouteRoomProvider', () => {
     const htmlLeft = renderHomeRoomRoute({
       url: '/home/%23left%3Agamecult.org',
       roomsList: [left],
-      homeRooms: [],
       allRooms: ['!left:gamecult.org'],
     });
     expect(htmlLeft).toContain('JoinBeforeNavigate:#left:gamecult.org');
@@ -694,7 +660,6 @@ describe('HomeRouteRoomProvider', () => {
     const htmlMissing = renderHomeRoomRoute({
       url: '/home/%23missing%3Agamecult.org',
       roomsList: [],
-      homeRooms: [],
       allRooms: [],
     });
     expect(htmlMissing).toContain('JoinBeforeNavigate:#missing:gamecult.org');
@@ -703,7 +668,6 @@ describe('HomeRouteRoomProvider', () => {
     const htmlSpace = renderHomeRoomRoute({
       url: '/home/%23gamecult%3Agamecult.org',
       roomsList: [space],
-      homeRooms: ['!gamecult:gamecult.org'],
       allRooms: ['!gamecult:gamecult.org'],
     });
     expect(htmlSpace).toContain('JoinBeforeNavigate:#gamecult:gamecult.org');
