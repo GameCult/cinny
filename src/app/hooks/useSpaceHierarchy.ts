@@ -267,6 +267,23 @@ export const useSpaceJoinedHierarchy = (
 };
 
 // we will paginate until 5000 items
+export const isForbiddenMatrixError = (err: unknown): boolean => {
+  if (!err || typeof err !== 'object') return false;
+  const { httpStatus, errcode, data } = err as {
+    httpStatus?: unknown;
+    errcode?: unknown;
+    data?: { errcode?: unknown };
+  };
+  return (
+    httpStatus === 403 ||
+    errcode === ErrorCode.M_FORBIDDEN ||
+    data?.errcode === ErrorCode.M_FORBIDDEN
+  );
+};
+
+export const shouldRetrySpaceHierarchy = (failureCount: number, err: unknown): boolean =>
+  !isForbiddenMatrixError(err) && failureCount < 5;
+
 const PER_PAGE_COUNT = 100;
 const MAX_AUTO_PAGE_COUNT = 50;
 export type FetchSpaceHierarchyLevelData = {
@@ -292,6 +309,7 @@ export const useFetchSpaceHierarchyLevel = (
   );
 
   const queryResponse = useInfiniteQuery({
+    enabled: enable && Boolean(roomId),
     refetchOnMount: enable,
     queryKey: [roomId, 'hierarchy_level', maxDepth],
     initialPageParam: undefined,
@@ -300,7 +318,7 @@ export const useFetchSpaceHierarchyLevel = (
       if (result.next_batch) return result.next_batch;
       return undefined;
     },
-    retry: 5,
+    retry: (failureCount, err: Error) => shouldRetrySpaceHierarchy(failureCount, err),
     retryDelay: (failureCount, error) => {
       if (error instanceof MatrixError && error.errcode === ErrorCode.M_LIMIT_EXCEEDED) {
         const { retry_after_ms: delay } = error.data;

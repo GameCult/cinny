@@ -16,7 +16,11 @@ export function HomeRouteRoomProvider({ children }: { children: ReactNode }) {
   const roomId = useSelectedRoom();
   const room = mx.getRoom(roomId);
 
-  if (!room || !rooms.includes(room.roomId)) {
+  const canOpen =
+    !!room &&
+    (rooms.includes(room.roomId) || (!room.isSpaceRoom() && room.getMyMembership() === 'join'));
+
+  if (!canOpen) {
     return (
       <JoinBeforeNavigate
         roomIdOrAlias={roomIdOrAlias!}

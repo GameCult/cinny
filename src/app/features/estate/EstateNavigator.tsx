@@ -52,7 +52,7 @@ import { roomToUnreadAtom } from '../../state/room/roomToUnread';
 import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
 import { EstateGroup, EstateRoom, EstateTier, splitGroups } from './buildEstate';
 import { activateEstateRoom, awaitMyJoin } from './joinEstateRoom';
-import { useEstate, useEstateRootId } from './useEstate';
+import { Estate, useEstate, useEstateRootId } from './useEstate';
 import * as css from './EstateNavigator.css';
 import { DeskEntry } from '../desk';
 import { SceneViewEntry } from '../scene/SceneViewEntry';
@@ -349,12 +349,12 @@ function EstateError({ message }: { message: string }) {
   );
 }
 
-function EstateTiers({ rootId }: { rootId: string }) {
-  const { fetching, error, tiers } = useEstate(rootId);
+function EstateTiers({ estate }: { estate: Estate }) {
+  const { fetching, error, spaceForbidden, tiers } = estate;
 
   return (
     <>
-      <CommonsEntry />
+      {!spaceForbidden && <CommonsEntry />}
       {tiers.map((tier) => (
         <Tier key={tier.id} tier={tier} />
       ))}
@@ -363,7 +363,7 @@ function EstateTiers({ rootId }: { rootId: string }) {
           <Spinner />
         </Box>
       )}
-      {error && (
+      {error && !spaceForbidden && (
         <EstateError message="Could not load the room list. Check your connection and reload." />
       )}
     </>
@@ -373,7 +373,9 @@ function EstateTiers({ rootId }: { rootId: string }) {
 /** The single navigator: every nav slot that lists rooms mounts this. */
 export function EstateNavigator() {
   const openRoomFinder = useSetAtom(searchModalAtom);
-  const { rootId, error } = useEstateRootId();
+  const { rootId, error: rootError } = useEstateRootId();
+  const estate = useEstate(rootId, rootError);
+  const hasTiers = Boolean(rootId) || estate.spaceForbidden;
   const scrollRef = useRef<HTMLDivElement>(null);
   const mx = useMatrixClient();
   const title = (rootId && mx.getRoom(rootId)?.name) || 'GameCult';
@@ -401,12 +403,12 @@ export function EstateNavigator() {
       </PageNavHeader>
       <PageNavContent scrollRef={scrollRef}>
         <Box direction="Column" gap="300" className={css.Targets}>
-          {!mobile && <EntryPoints />}
-          {rootId && <EstateTiers rootId={rootId} />}
-          {!rootId && error && (
+          {!mobile && !estate.spaceForbidden && <EntryPoints />}
+          {hasTiers && <EstateTiers estate={estate} />}
+          {!hasTiers && rootError && (
             <EstateError message="Could not find the GameCult space. Check your connection and reload." />
           )}
-          {!rootId && !error && (
+          {!hasTiers && !rootError && (
             <Box justifyContent="Center" style={{ padding: 16 }}>
               <Spinner />
             </Box>
