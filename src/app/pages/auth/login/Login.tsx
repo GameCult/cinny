@@ -91,6 +91,7 @@ export function Login() {
             redirectUrl={ssoRedirectUrl}
             action={SSOAction.LOGIN}
             saveScreenSpace={parsedFlows.password !== undefined}
+            primary={!parsedFlows.password}
           />
           <span data-spacing-node />
         </>
