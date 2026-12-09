@@ -5,11 +5,16 @@ import { MemoryRouter } from 'react-router-dom';
 import { Button } from 'folds';
 import { AutoDiscoveryInfoProvider } from '../../hooks/useAutoDiscoveryInfo';
 import { AuthServerProvider } from '../../hooks/useAuthServer';
-import { AuthFlowsProvider } from '../../hooks/useAuthFlows';
+import {
+  AuthFlowsProvider,
+  RegisterFlowStatus,
+  RegisterFlowsResponse,
+} from '../../hooks/useAuthFlows';
 import { ClientConfigProvider } from '../../hooks/useClientConfig';
 import type { ClientConfig } from '../../hooks/useClientConfig';
 import type { AutoDiscoveryInfo } from '../../cs-api';
 import { setSoftLogout } from '../../state/softLogout';
+import { AuthLayout } from './AuthLayout';
 import { Login } from './login/Login';
 import { ResetPassword } from './reset-password/ResetPassword';
 
@@ -37,7 +42,11 @@ const render = (
   ui: React.ReactElement,
   info: AutoDiscoveryInfo,
   config: ClientConfig = {},
-  loginFlows: unknown[] = defaultLoginFlows
+  loginFlows: unknown[] = defaultLoginFlows,
+  registerFlows: RegisterFlowsResponse = {
+    status: RegisterFlowStatus.FlowRequired,
+    data: { flows: [] },
+  }
 ) =>
   renderToString(
     <MemoryRouter>
@@ -47,7 +56,7 @@ const render = (
             value={
               {
                 loginFlows: { flows: loginFlows },
-                registerFlows: { status: 400 },
+                registerFlows,
               } as never
             }
           >
@@ -72,6 +81,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const getButtonClass = (variant: 'Primary' | 'Secondary'): string => {
+  const html = renderToString(
+    variant === 'Primary' ? (
+      <Button as="a" href="#" size="500" variant="Primary">
+        x
+      </Button>
+    ) : (
+      <Button as="a" href="#" size="500" variant="Secondary" fill="Soft" outlined>
+        x
+      </Button>
+    )
+  );
+  const match = html.match(/class="([^"]+)"/);
+  if (!match) throw new Error(`Missing class on ${variant} button`);
+  return match[1];
+};
+
+const extractSsoLinkClass = (html: string): string => {
+  const match = html.match(/<a\b[^>]*href="[^"]*\/login\/sso\/redirect[^"]*"[^>]*>/);
+  if (!match) throw new Error('Missing SSO redirect link in rendered HTML');
+  const classMatch = match[0].match(/class="([^"]+)"/);
+  if (!classMatch) throw new Error('Missing class attribute on SSO redirect link');
+  return classMatch[1];
+};
+
+const renderLayout = (config: ClientConfig) =>
+  renderToString(
+    <MemoryRouter initialEntries={['/login/chat.gamecult.org']}>
+      <ClientConfigProvider value={config}>
+        <AuthLayout />
+      </ClientConfigProvider>
+    </MemoryRouter>
+  );
+
 describe('Login register entries', () => {
   it('non-MAS without an entry: the bare Register link, no notice', () => {
     const html = render(<Login />, plain);
@@ -92,6 +135,45 @@ describe('Login register entries', () => {
     const html = render(<Login />, mas, entryConfig);
     expect(html).toContain('href="https://accounts.example/join"');
     expect(html).not.toContain('managed by your sign-in service');
+  });
+  it('non-MAS without an entry and closed registration (403) with sole m.login.sso: hides Register and footer spacer, keeps Primary CTA', () => {
+    const html = render(<Login />, plain, {}, [{ type: 'm.login.sso' }], {
+      status: RegisterFlowStatus.RegistrationDisabled,
+    });
+    expect(html).not.toContain('Do not have an account?');
+    expect(html).not.toContain('Register</a>');
+    expect(html).not.toContain('data-spacing-node');
+    expect(html).not.toContain('>Login<');
+    expect(html).toContain('Sign in with GameCult');
+    expect(extractSsoLinkClass(html)).toBe(getButtonClass('Primary'));
+  });
+  it('non-MAS without an entry and 400 or 429 register status: hides Register and trailing spacer', () => {
+    const badRequestHtml = render(<Login />, plain, {}, defaultLoginFlows, {
+      status: RegisterFlowStatus.InvalidRequest,
+    });
+    expect(badRequestHtml).not.toContain('Register</a>');
+    expect(badRequestHtml).not.toContain('data-spacing-node');
+
+    const rateLimitedHtml = render(<Login />, plain, {}, defaultLoginFlows, {
+      status: RegisterFlowStatus.RateLimited,
+    });
+    expect(rateLimitedHtml).not.toContain('Register</a>');
+    expect(rateLimitedHtml).not.toContain('data-spacing-node');
+  });
+  it('non-MAS with an entry and closed registration (403): still renders RegisterEntry', () => {
+    const html = render(<Login />, plain, entryConfig, defaultLoginFlows, {
+      status: RegisterFlowStatus.RegistrationDisabled,
+    });
+    expect(html).toContain('href="https://accounts.example/join"');
+    expect(html).not.toContain('href="/register/');
+  });
+  it('MAS without an entry and closed registration (403): still renders MasAccountNotice', () => {
+    const html = render(<Login />, mas, {}, defaultLoginFlows, {
+      status: RegisterFlowStatus.RegistrationDisabled,
+    });
+    expect(html).toContain('managed by your sign-in service');
+    expect(html).toContain('href="https://auth.example/account"');
+    expect(html).not.toContain('Register</a>');
   });
 });
 
@@ -122,30 +204,35 @@ describe('ResetPassword', () => {
   });
 });
 
-const getButtonClass = (variant: 'Primary' | 'Secondary'): string => {
-  const html = renderToString(
-    variant === 'Primary' ? (
-      <Button as="a" href="#" size="500" variant="Primary">
-        x
-      </Button>
-    ) : (
-      <Button as="a" href="#" size="500" variant="Secondary" fill="Soft" outlined>
-        x
-      </Button>
-    )
-  );
-  const match = html.match(/class="([^"]+)"/);
-  if (!match) throw new Error(`Missing class on ${variant} button`);
-  return match[1];
-};
+describe('AuthLayout homeserver picker', () => {
+  it('hides the Homeserver box when locked to a single configured server', () => {
+    const html = renderLayout({
+      defaultHomeserver: 0,
+      homeserverList: ['chat.gamecult.org'],
+      allowCustomHomeservers: false,
+    });
+    expect(html).not.toContain('>Homeserver<');
+    expect(html).not.toContain('chat.gamecult.org');
+  });
 
-const extractSsoLinkClass = (html: string): string => {
-  const match = html.match(/<a\b[^>]*href="[^"]*\/login\/sso\/redirect[^"]*"[^>]*>/);
-  if (!match) throw new Error('Missing SSO redirect link in rendered HTML');
-  const classMatch = match[0].match(/class="([^"]+)"/);
-  if (!classMatch) throw new Error('Missing class attribute on SSO redirect link');
-  return classMatch[1];
-};
+  it('shows the Homeserver box when multiple servers are configured', () => {
+    const html = renderLayout({
+      defaultHomeserver: 0,
+      homeserverList: ['chat.gamecult.org', 'other.example'],
+      allowCustomHomeservers: false,
+    });
+    expect(html).toContain('>Homeserver<');
+  });
+
+  it('shows the Homeserver box when custom homeservers are allowed', () => {
+    const html = renderLayout({
+      defaultHomeserver: 0,
+      homeserverList: ['chat.gamecult.org'],
+      allowCustomHomeservers: true,
+    });
+    expect(html).toContain('>Homeserver<');
+  });
+});
 
 describe('Login SSO CTA', () => {
   it('sole m.login.sso without identity_providers renders "Sign in with GameCult" as Primary CTA without password form or OrDivider', () => {
