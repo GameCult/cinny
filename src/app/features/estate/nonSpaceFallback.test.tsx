@@ -90,6 +90,7 @@ vi.mock('../room-nav', () => ({
 }));
 
 vi.mock('../../pages/client/sidebar', () => ({
+  CommunityRulesTab: () => null,
   UnverifiedTab: () => null,
   InboxTab: () => null,
   SettingsTab: () => <div data-testid="settings-tab">SettingsTab</div>,
