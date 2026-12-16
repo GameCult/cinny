@@ -24,6 +24,8 @@ import { useMatrixClient } from '../../hooks/useMatrixClient';
 import { communityRulesModalOpenAtom } from '../../state/communityRulesModal';
 import { stopPropagation } from '../../utils/keyboard';
 import {
+  COMMUNITY_HOUSE_VIBE,
+  COMMUNITY_HOUSE_VIBE_SUBTITLE,
   COMMUNITY_RULES,
   COMMUNITY_RULES_EVENT_TYPE,
   COMMUNITY_RULES_VERSION,
@@ -79,26 +81,61 @@ export const CommunityRulesDialog = React.forwardRef<HTMLDivElement, CommunityRu
         <Scroll size="300" hideTrack>
           <Box
             direction="Column"
+            gap="400"
             style={{
               padding: config.space.S400,
               paddingRight: config.space.S300,
             }}
           >
-            <ol
+            <Box direction="Column" gap="200">
+              <Text size="H5">Rules</Text>
+              <ol
+                style={{
+                  margin: 0,
+                  paddingLeft: config.space.S400,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: config.space.S300,
+                }}
+              >
+                {COMMUNITY_RULES.map((rule) => (
+                  <li key={rule}>
+                    <Text size="T300">{rule}</Text>
+                  </li>
+                ))}
+              </ol>
+            </Box>
+
+            <Box
+              direction="Column"
+              gap="200"
               style={{
-                margin: 0,
-                paddingLeft: config.space.S400,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: config.space.S300,
+                paddingTop: config.space.S300,
+                borderTop: `${config.borderWidth.B300} solid ${color.Surface.ContainerLine}`,
               }}
             >
-              {COMMUNITY_RULES.map((rule) => (
-                <li key={rule}>
-                  <Text size="T300">{rule}</Text>
-                </li>
-              ))}
-            </ol>
+              <Box direction="Column" gap="100">
+                <Text size="H5">House Vibe</Text>
+                <Text size="T300" priority="300">
+                  {COMMUNITY_HOUSE_VIBE_SUBTITLE}
+                </Text>
+              </Box>
+              <ul
+                style={{
+                  margin: 0,
+                  paddingLeft: config.space.S400,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: config.space.S300,
+                }}
+              >
+                {COMMUNITY_HOUSE_VIBE.map((item) => (
+                  <li key={item}>
+                    <Text size="T300">{item}</Text>
+                  </li>
+                ))}
+              </ul>
+            </Box>
           </Box>
         </Scroll>
       </Box>
