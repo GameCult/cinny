@@ -22,7 +22,9 @@ export type CommunityRulesAcceptance = CommunityRulesContent;
 export const communityRulesStorageKey = (userId: string): string =>
   `ratatoskr.communityRules.${userId}`;
 
-export const parseCommunityRulesAcceptance = (raw: unknown): CommunityRulesAcceptance | undefined => {
+export const parseCommunityRulesAcceptance = (
+  raw: unknown
+): CommunityRulesAcceptance | undefined => {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return undefined;
   }

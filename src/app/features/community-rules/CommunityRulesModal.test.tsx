@@ -111,8 +111,9 @@ describe('CommunityRulesTab', () => {
     );
 
     expect(html).toMatch(/<button\b[^>]*aria-label="Community Rules"[^>]*>/);
-    expect(tabClick.current).toBeTypeOf('function');
-    tabClick.current?.();
+    const onClick = tabClick.current as (() => void) | undefined;
+    expect(onClick).toBeTypeOf('function');
+    onClick?.();
     expect(store.get(communityRulesModalOpenAtom)).toBe(true);
   });
 });
