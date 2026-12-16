@@ -23,7 +23,12 @@ import { NAV_ROOM_ICON_REST_OPACITY, NavAction, NavLabel } from '../../component
 import { UseStateProvider } from '../../components/UseStateProvider';
 import { JoinAddressPrompt } from '../../components/join-address-prompt';
 import { RoomNavCategoryButton, RoomNavItem } from '../room-nav';
-import { CommunityRulesTab, InboxTab, SettingsTab, UnverifiedTab } from '../../pages/client/sidebar';
+import {
+  CommunityRulesTab,
+  InboxTab,
+  SettingsTab,
+  UnverifiedTab,
+} from '../../pages/client/sidebar';
 import {
   encodeSearchParamValueArray,
   getDirectRoomPath,

@@ -97,7 +97,9 @@ describe('parseCommunityRulesAcceptance and readCachedAcceptance', () => {
     expect(parseCommunityRulesAcceptance(null)).toBeUndefined();
     expect(parseCommunityRulesAcceptance([])).toBeUndefined();
     expect(parseCommunityRulesAcceptance({ acceptedVersion: 0, acceptedAt: 123 })).toBeUndefined();
-    expect(parseCommunityRulesAcceptance({ acceptedVersion: 1.5, acceptedAt: 123 })).toBeUndefined();
+    expect(
+      parseCommunityRulesAcceptance({ acceptedVersion: 1.5, acceptedAt: 123 })
+    ).toBeUndefined();
     expect(parseCommunityRulesAcceptance({ acceptedVersion: 1 })).toBeUndefined();
     expect(
       parseCommunityRulesAcceptance({ acceptedVersion: 1, acceptedAt: Number.NaN })
@@ -212,9 +214,9 @@ describe('preview-demo server account_data compatibility', () => {
         method: 'GET',
         url: `${DEMO_ORIGIN}/_matrix/client/v3/sync?since=${since}`,
       });
-      const events = (
-        nextSync.body as { account_data: { events: { type: string; content: unknown }[] } }
-      ).account_data.events;
+      const {
+        account_data: { events },
+      } = nextSync.body as { account_data: { events: { type: string; content: unknown }[] } };
       expect(events).toContainEqual({
         type: COMMUNITY_RULES_EVENT_TYPE,
         content: payload,
