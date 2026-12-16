@@ -6,14 +6,14 @@ target = "ratatoskr"
 # tarball was built from, which is not this commit.
 source_stamp_environment = "RATATOSKR_BUILD_COMMIT"
 
-# Release dist c3a971c171a7398ca3828504797fec6e2a11943c: the output of build-prod-dist.sh, packed
+# Release dist 38113be80bbd1bbfe15b00bb76b931d26e0d7f54: the output of build-prod-dist.sh, packed
 # as dist/ at the top of one gzip tar. The tree carries the repo's own config.json; what is served is the operator's
 # carried file, which Idunn copies beside dist/ and the vhost aliases over the tree's (a vhost without that alias would
 # serve the repo config).
 [[external_inputs]]
 id = "dist-tarball"
-url = "https://eureka.gamecult.org/forge/GameCult/Ratatoskr/releases/download/dist-c3a971c1/ratatoskr-c3a971c1-dist.tar.gz"
-sha256 = "03e86368bd4c85ef616428b87978ec8913c9c07cd7f863839662f02188fedb5f"
+url = "https://eureka.gamecult.org/forge/GameCult/Ratatoskr/releases/download/dist-38113be8/ratatoskr-38113be8-dist.tar.gz"
+sha256 = "aa51769f473b6d358610341c1fa7d87ea0b6dcaf30be8ac0644cc51ee6a95a20"
 runner = "unpack"
 destination = "release/dist.tar.gz"
 
