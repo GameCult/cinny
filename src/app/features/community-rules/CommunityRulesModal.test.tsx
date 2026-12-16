@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import React from 'react';
 import { renderToString } from 'react-dom/server';
+import { Dialog } from 'folds';
 import { Provider, createStore } from 'jotai';
 import { describe, expect, it, vi } from 'vitest';
 import { CommunityRulesTab } from '../../pages/client/sidebar/CommunityRulesTab';
@@ -61,7 +62,6 @@ describe('CommunityRulesDialog', () => {
     const html = renderToString(
       <CommunityRulesDialog
         accepted={false}
-        saving={false}
         onAgree={() => undefined}
         requestClose={() => undefined}
       />
@@ -79,12 +79,7 @@ describe('CommunityRulesDialog', () => {
 
   it('renders all 10 verbatim rules, Agreed, and Close without I agree when accepted', () => {
     const html = renderToString(
-      <CommunityRulesDialog
-        accepted
-        saving={false}
-        onAgree={() => undefined}
-        requestClose={() => undefined}
-      />
+      <CommunityRulesDialog accepted onAgree={() => undefined} requestClose={() => undefined} />
     );
     const decoded = decodeEntities(html);
 
@@ -95,6 +90,32 @@ describe('CommunityRulesDialog', () => {
     EXPECTED_RULES.forEach((rule) => {
       expect(decoded).toContain(rule);
     });
+  });
+
+  it('is a forwardRef component that forwards its ref to the root Dialog', () => {
+    const forwardRefType = CommunityRulesDialog as unknown as {
+      $$typeof?: symbol;
+      render?: (
+        props: React.ComponentProps<typeof CommunityRulesDialog>,
+        ref: React.Ref<HTMLDivElement>
+      ) => React.ReactElement & { ref?: React.Ref<HTMLDivElement> };
+    };
+
+    expect(forwardRefType.$$typeof).toBe(Symbol.for('react.forward_ref'));
+    expect(forwardRefType.render).toBeTypeOf('function');
+
+    const callbackRef = vi.fn();
+    const renderedElement = forwardRefType.render?.(
+      {
+        accepted: false,
+        onAgree: () => undefined,
+        requestClose: () => undefined,
+      },
+      callbackRef
+    );
+
+    expect(renderedElement?.type).toBe(Dialog);
+    expect(renderedElement?.ref).toBe(callbackRef);
   });
 });
 

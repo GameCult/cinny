@@ -12,6 +12,7 @@ import {
   parseCommunityRulesAcceptance,
   readCachedAcceptance,
   shouldAutoOpenCommunityRules,
+  shouldReplayCachedAcceptance,
   writeCachedAcceptance,
 } from './communityRules';
 
@@ -89,6 +90,63 @@ describe('shouldAutoOpenCommunityRules', () => {
         dismissedForSession: false,
       })
     ).toBe(true);
+  });
+});
+
+describe('shouldReplayCachedAcceptance', () => {
+  it('replays only when sync settled and cached acceptance is newer than server', () => {
+    const current = { acceptedVersion: COMMUNITY_RULES_VERSION, acceptedAt: 1700000000000 };
+    const older = { acceptedVersion: 1, acceptedAt: 1600000000000 };
+
+    expect(
+      shouldReplayCachedAcceptance({
+        serverSyncSettled: true,
+        cachedAcceptance: current,
+        serverAcceptance: undefined,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldReplayCachedAcceptance({
+        serverSyncSettled: true,
+        cachedAcceptance: { acceptedVersion: 2, acceptedAt: 1700000000000 },
+        serverAcceptance: older,
+        requiredVersion: 2,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldReplayCachedAcceptance({
+        serverSyncSettled: false,
+        cachedAcceptance: current,
+        serverAcceptance: undefined,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldReplayCachedAcceptance({
+        serverSyncSettled: true,
+        cachedAcceptance: current,
+        serverAcceptance: current,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldReplayCachedAcceptance({
+        serverSyncSettled: true,
+        cachedAcceptance: undefined,
+        serverAcceptance: undefined,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldReplayCachedAcceptance({
+        serverSyncSettled: true,
+        cachedAcceptance: older,
+        serverAcceptance: undefined,
+        requiredVersion: 2,
+      })
+    ).toBe(false);
   });
 });
 

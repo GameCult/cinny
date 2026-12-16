@@ -65,6 +65,21 @@ export const shouldAutoOpenCommunityRules = ({
   dismissedForSession: boolean;
 }): boolean => serverSyncSettled && !accepted && !dismissedForSession;
 
+export const shouldReplayCachedAcceptance = ({
+  serverSyncSettled,
+  cachedAcceptance,
+  serverAcceptance,
+  requiredVersion = COMMUNITY_RULES_VERSION,
+}: {
+  serverSyncSettled: boolean;
+  cachedAcceptance: CommunityRulesAcceptance | undefined;
+  serverAcceptance: CommunityRulesAcceptance | undefined;
+  requiredVersion?: number;
+}): boolean =>
+  serverSyncSettled &&
+  isCommunityRulesAccepted(cachedAcceptance, requiredVersion) &&
+  !isCommunityRulesAccepted(serverAcceptance, requiredVersion);
+
 const getDefaultStorage = (): Storage | undefined => {
   if (typeof window !== 'undefined' && window.localStorage) {
     return window.localStorage;

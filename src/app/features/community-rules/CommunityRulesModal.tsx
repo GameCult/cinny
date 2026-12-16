@@ -12,14 +12,13 @@ import {
   OverlayBackdrop,
   OverlayCenter,
   Scroll,
-  Spinner,
   Text,
   color,
   config,
   toRem,
 } from 'folds';
 import { useAtom } from 'jotai';
-import { ClientEvent, ClientEventHandlerMap, MatrixClient } from 'matrix-js-sdk';
+import { ClientEvent, ClientEventHandlerMap } from 'matrix-js-sdk';
 import { useAccountData } from '../../hooks/useAccountData';
 import { useMatrixClient } from '../../hooks/useMatrixClient';
 import { communityRulesModalOpenAtom } from '../../state/communityRulesModal';
@@ -27,30 +26,27 @@ import { stopPropagation } from '../../utils/keyboard';
 import {
   COMMUNITY_RULES,
   COMMUNITY_RULES_EVENT_TYPE,
+  COMMUNITY_RULES_VERSION,
   acceptCommunityRules,
   isCommunityRulesAccepted,
   isServerSyncSettled,
   parseCommunityRulesAcceptance,
   readCachedAcceptance,
   shouldAutoOpenCommunityRules,
+  shouldReplayCachedAcceptance,
   writeCachedAcceptance,
 } from './communityRules';
 
 export type CommunityRulesDialogProps = {
   accepted: boolean;
-  saving: boolean;
   onAgree: () => void;
   requestClose: () => void;
 };
 
-export function CommunityRulesDialog({
-  accepted,
-  saving,
-  onAgree,
-  requestClose,
-}: CommunityRulesDialogProps) {
-  return (
+export const CommunityRulesDialog = React.forwardRef<HTMLDivElement, CommunityRulesDialogProps>(
+  ({ accepted, onAgree, requestClose }, ref) => (
     <Dialog
+      ref={ref}
       variant="Surface"
       style={{
         width: '100%',
@@ -130,19 +126,16 @@ export function CommunityRulesDialog({
             </Button>
           </>
         ) : (
-          <Button
-            variant="Primary"
-            disabled={saving}
-            before={saving ? <Spinner size="100" variant="Primary" fill="Solid" /> : undefined}
-            onClick={onAgree}
-          >
+          <Button variant="Primary" onClick={onAgree}>
             <Text size="B400">I agree</Text>
           </Button>
         )}
       </Box>
     </Dialog>
-  );
-}
+  )
+);
+
+CommunityRulesDialog.displayName = 'CommunityRulesDialog';
 
 export function CommunityRulesModalRenderer() {
   const mx = useMatrixClient();
@@ -155,16 +148,14 @@ export function CommunityRulesModalRenderer() {
   );
   const [localAccepted, setLocalAccepted] = useState(false);
   const [dismissedForSession, setDismissedForSession] = useState(false);
-  const [saving, setSaving] = useState(false);
 
-  const activeSessionRef = useRef<{ mx: MatrixClient; userId: string | null } | null>(null);
+  const syncedCachedVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
-    activeSessionRef.current = { mx, userId };
+    syncedCachedVersionRef.current = null;
     setServerSyncSettled(isServerSyncSettled(mx.getSyncState(), mx.getSyncStateData()));
     setLocalAccepted(false);
     setDismissedForSession(false);
-    setSaving(false);
 
     const onSync: ClientEventHandlerMap[ClientEvent.Sync] = (state, _prevState, data) => {
       if (isServerSyncSettled(state, data)) {
@@ -174,7 +165,6 @@ export function CommunityRulesModalRenderer() {
     mx.on(ClientEvent.Sync, onSync);
 
     return () => {
-      activeSessionRef.current = null;
       mx.removeListener(ClientEvent.Sync, onSync);
     };
   }, [mx, userId]);
@@ -192,10 +182,29 @@ export function CommunityRulesModalRenderer() {
 
   const cachedAcceptance = useMemo(() => readCachedAcceptance(userId), [userId]);
 
+  useEffect(() => {
+    if (
+      !cachedAcceptance ||
+      !shouldReplayCachedAcceptance({ serverSyncSettled, cachedAcceptance, serverAcceptance })
+    ) {
+      return;
+    }
+    if (syncedCachedVersionRef.current === cachedAcceptance.acceptedVersion) {
+      return;
+    }
+    syncedCachedVersionRef.current = cachedAcceptance.acceptedVersion;
+    mx.setAccountData(COMMUNITY_RULES_EVENT_TYPE as never, cachedAcceptance as never).catch(
+      () => undefined
+    );
+  }, [mx, serverSyncSettled, cachedAcceptance, serverAcceptance]);
+
   const accepted =
     isCommunityRulesAccepted(serverAcceptance) ||
     isCommunityRulesAccepted(cachedAcceptance) ||
     localAccepted;
+
+  const acceptedRef = useRef(accepted);
+  acceptedRef.current = accepted;
 
   const autoOpen = shouldAutoOpenCommunityRules({
     serverSyncSettled,
@@ -207,28 +216,17 @@ export function CommunityRulesModalRenderer() {
 
   const handleClose = () => {
     setManualOpen(false);
-    if (!accepted) {
+    if (!acceptedRef.current) {
       setDismissedForSession(true);
     }
   };
 
-  const handleAgree = async () => {
-    if (saving) return;
-    const requestMx = mx;
-    const requestUserId = userId;
-    setSaving(true);
-    try {
-      await acceptCommunityRules(requestMx);
-      const active = activeSessionRef.current;
-      if (!active || active.mx !== requestMx || active.userId !== requestUserId) return;
-      setLocalAccepted(true);
-      setManualOpen(false);
-    } finally {
-      const active = activeSessionRef.current;
-      if (active && active.mx === requestMx && active.userId === requestUserId) {
-        setSaving(false);
-      }
-    }
+  const handleAgree = () => {
+    acceptedRef.current = true;
+    syncedCachedVersionRef.current = COMMUNITY_RULES_VERSION;
+    setLocalAccepted(true);
+    setManualOpen(false);
+    acceptCommunityRules(mx).catch(() => undefined);
   };
 
   if (!open) return null;
@@ -246,7 +244,6 @@ export function CommunityRulesModalRenderer() {
         >
           <CommunityRulesDialog
             accepted={accepted}
-            saving={saving}
             onAgree={handleAgree}
             requestClose={handleClose}
           />
